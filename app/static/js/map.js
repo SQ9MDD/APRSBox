@@ -99,6 +99,13 @@
         model: root.dataset.i18nModel || "Model",
         deviceClass: root.dataset.i18nClass || "Class",
         classDescription: root.dataset.i18nClassDescription || "Class description",
+        stationBeacon: root.dataset.i18nStationBeacon || "Station beacon",
+        mobileStation: root.dataset.i18nMobileStation || "Mobile station",
+        aprsObject: root.dataset.i18nAprsObject || "APRS object",
+        aprsItem: root.dataset.i18nAprsItem || "APRS item",
+        rfDirect: root.dataset.i18nRfDirect || "RF direct",
+        rfViaDigi: root.dataset.i18nRfViaDigi || "RF via digi",
+        aprsisOnly: root.dataset.i18nAprsisOnly || "APRS-IS only",
         showTracks: root.dataset.i18nShowTracks || "Show tracks",
         hideTracks: root.dataset.i18nHideTracks || "Hide tracks",
         showCoverage: root.dataset.i18nShowCoverage || "Show coverage",
@@ -2107,11 +2114,13 @@
         const recentRf = Number.isFinite(rfTime) && Date.now() - rfTime < 3600000;
         const latestIsRf = recentRf && station.last_heard_at === station.last_heard_rf_at;
         const relayed = String(station.path || "").split(",").some((part) => part.trim().endsWith("*"));
-        const badge = recentRf ? (latestIsRf ? (relayed ? "RF via digi" : "RF direct") : "RF")
-            : (station.last_seen_aprsis_at ? "APRS-IS only" : "");
+        const badge = recentRf ? (latestIsRf ? (relayed ? i18n.rfViaDigi : i18n.rfDirect) : "RF")
+            : (station.last_seen_aprsis_at ? i18n.aprsisOnly : "");
         const badgeClass = recentRf ? (latestIsRf && relayed ? "relayed" : "direct") : "internet";
         const messageHref = `${rootPath}/messages?callsign=${encodeURIComponent(callsign)}`;
-        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(station.entity_class || station.packet_type || "")}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
+        const entityLabel = ({stationary: i18n.stationBeacon, mobile: i18n.mobileStation,
+            object: i18n.aprsObject, item: i18n.aprsItem})[station.entity_class] || "";
+        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(entityLabel)}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
     }
 
     function resolveSymbolOverlay(symbolTable) {

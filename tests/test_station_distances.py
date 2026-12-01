@@ -2,6 +2,7 @@ import contextlib
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.db import execute, fetch_one, init_db
@@ -267,6 +268,23 @@ class StationDistanceTests(unittest.TestCase):
 
             map_payload = get_map_station_payload()
             self.assertEqual(len(map_payload["mobile_tracks"]), 0)
+
+    def test_map_decoded_labels_follow_the_selected_language(self) -> None:
+        with temporary_database():
+            update_station_settings(station_payload())
+            insert_position_frame("SP8ABC-9>APRS:!5218.37N\\02104.87Eu243/002/A=000278Station text")
+            expected = {
+                "en": {"Course", "Speed", "Altitude"},
+                "pl": {"Kierunek", "Prędkość", "Wysokość"},
+                "es": {"Curso", "Velocidad", "Altitud"},
+                "de": {"Kurs", "Geschwindigkeit", "Höhe"},
+                "tlh": {"Course", "Speed", "Altitude"},
+            }
+            for language, labels in expected.items():
+                with self.subTest(language=language), patch("app.services.map_service.get_app_language", return_value=language):
+                    station = get_map_station_payload()["stations"][0]
+                    self.assertTrue(labels.issubset({item["label"] for item in station["data"]}))
+                    self.assertEqual(station["comment"], "243/002/A=000278Station text")
 
     def test_map_payload_exposes_phg_range_for_station_with_phg(self) -> None:
         with temporary_database():

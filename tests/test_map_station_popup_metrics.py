@@ -4,12 +4,14 @@ import shutil
 import subprocess
 import unittest
 
+from app.i18n import get_supported_languages, get_translator
 from app.services.content import format_decoded_data_for_display
+from app.services.map_service import _MAP_METRIC_LABEL_KEYS, _MAP_OBJECT_VALUE_KEYS
 
 
 @unittest.skipUnless(shutil.which("node"), "Node.js is required to exercise the map JavaScript")
 class MapStationPopupMetricsTests(unittest.TestCase):
-    def render_popup(self, station: dict) -> str:
+    def render_popup(self, station: dict, translations: dict | None = None) -> str:
         source = Path("app/static/js/map.js").read_text(encoding="utf-8")
         start = source.index("    function tooltipHtml(station)")
         end = source.index("    function resolveSymbolOverlay", start)
@@ -24,7 +26,7 @@ class MapStationPopupMetricsTests(unittest.TestCase):
                 ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             const formatAge = () => '', formatTimestamp = () => '', formatDistance = value => value + ' km';
             const bearingBetweenPoints = () => 0, parseUtcDate = () => null;
-        """ + source[start:end] + "\nconsole.log(tooltipHtml(" + json.dumps(station) + "));"
+        """ + "\nObject.assign(i18n, " + json.dumps(translations or {}) + ");\n" + source[start:end] + "\nconsole.log(tooltipHtml(" + json.dumps(station) + "));"
         return subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout
 
     def test_phg_components_are_grouped_without_hiding_weather_or_qsy_details(self) -> None:
@@ -55,6 +57,32 @@ class MapStationPopupMetricsTests(unittest.TestCase):
         self.assertIn('<dt>Status</dt><dd class="">–</dd>', html)
         station["status_text"] = 'On air'
         self.assertIn('<dt>Status</dt><dd class="map-popup-status">On air</dd>', self.render_popup(station))
+
+    def test_popup_type_badge_and_actions_use_current_translations(self) -> None:
+        for language in get_supported_languages():
+            with self.subTest(language=language["code"]):
+                translate = get_translator(language["code"])
+                translations = {"stationBeacon": translate("Station beacon"),
+                                "rfViaDigi": translate("RF via digi"),
+                                "sendMessage": translate("Send message"),
+                                "viewDetails": translate("View details")}
+                station = {"callsign": "SQ9MDD", "latitude": 52, "longitude": 21,
+                           "entity_class": "stationary", "detail_href": "/station/SQ9MDD",
+                           "last_seen_aprsis_at": "2026-01-01", "data": []}
+                translations["aprsisOnly"] = translate("APRS-IS only")
+                html = self.render_popup(station, translations)
+                for value in (translations["stationBeacon"], translations["aprsisOnly"],
+                              translations["sendMessage"], translations["viewDetails"]):
+                    self.assertIn(value, html)
+
+    def test_all_map_metric_labels_exist_in_every_catalog(self) -> None:
+        keys = set(_MAP_METRIC_LABEL_KEYS.values()) | set(_MAP_OBJECT_VALUE_KEYS.values())
+        keys.update({"Send message", "View details", "Station beacon", "Mobile station",
+                     "APRS object", "APRS item", "RF direct", "RF via digi", "APRS-IS only"})
+        for language in get_supported_languages():
+            with self.subTest(language=language["code"]):
+                catalog = json.loads(Path(f'app/languages/{language["code"]}.json').read_text(encoding="utf-8"))
+                self.assertFalse(keys - set(catalog), keys - set(catalog))
 
     def test_mobile_metric_icons_use_lite_outlines_instead_of_black_images(self) -> None:
         data = format_decoded_data_for_display({

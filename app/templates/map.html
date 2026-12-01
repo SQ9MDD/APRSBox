@@ -56,6 +56,13 @@
             data-i18n-model="{{ t('Model') }}"
             data-i18n-class="{{ t('Class') }}"
             data-i18n-class-description="{{ t('Class description') }}"
+            data-i18n-station-beacon="{{ t('Station beacon') }}"
+            data-i18n-mobile-station="{{ t('Mobile station') }}"
+            data-i18n-aprs-object="{{ t('APRS object') }}"
+            data-i18n-aprs-item="{{ t('APRS item') }}"
+            data-i18n-rf-direct="{{ t('RF direct') }}"
+            data-i18n-rf-via-digi="{{ t('RF via digi') }}"
+            data-i18n-aprsis-only="{{ t('APRS-IS only') }}"
             data-i18n-reset-view="{{ t('Reset view') }}"
             data-i18n-callsign="{{ t('Callsign') }}"
             data-i18n-latest-packet="{{ t('Latest packet') }}"
@@ -232,5 +239,5 @@
 {% endif %}
 <script src="{{ request.scope.root_path }}/static/js/map-latest-overlay.js?v={{ app_version }}-live-frame-1"></script>
 <script src="{{ request.scope.root_path }}/static/js/map-scroller-overlay.js?v={{ app_version }}-live-frame-1"></script>
-<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-station-hover-label-1"></script>
+<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-station-popup-i18n-1"></script>
 {% endblock %}

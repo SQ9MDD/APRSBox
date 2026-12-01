@@ -15,6 +15,7 @@ from app.db import (
     set_app_setting,
     utc_now,
 )
+from app.i18n import get_app_language, get_translator
 from app.services.alert_areas import (
     build_alert_area_feature_collection,
     get_active_alert_area_feature_collection,
@@ -882,12 +883,41 @@ def _build_map_station_marker_rows(snapshots: list[dict[str, Any]]) -> list[dict
     return stations
 
 
+# Decoded labels originate in the parser; translate them at the map API boundary.
+_MAP_METRIC_LABEL_KEYS = {
+    "Kierunek wiatru": "Wind direction", "Prędkość wiatru": "Wind speed",
+    "Porywy": "Wind gust", "Temperatura": "Temperature", "Deszcz 1h": "Rain 1h",
+    "Deszcz 24h": "Rain 24h", "Deszcz od północy": "Rain since midnight",
+    "Wilgotność": "Humidity", "Ciśnienie": "Pressure", "Promieniowanie": "Radiation",
+    "Moc PHG": "PHG power", "Wysokość PHG": "PHG height", "Zysk PHG": "PHG gain",
+    "Kierunek PHG": "PHG direction", "Kształt obiektu": "Object shape",
+    "Kolor obiektu": "Object color", "Offset Y": "Offset Y", "Offset X": "Offset X",
+    "QSY": "QSY", "Ton": "Tone", "Offset": "Offset", "Zasięg": "Radio range",
+    "Przemiennik": "Repeater", "Kurs": "Course", "Prędkość": "Speed", "Wysokość": "Altitude",
+}
+
+
+_MAP_OBJECT_VALUE_KEYS = {
+    "Okrąg otwarty": "Open circle", "Linia prawa-dół": "Line right-down",
+    "Elipsa otwarta": "Open ellipse", "Trójkąt otwarty": "Open triangle",
+    "Prostokąt otwarty": "Open rectangle", "Okrąg wypełniony": "Filled circle",
+    "Linia lewa-dół": "Line left-down", "Elipsa wypełniona": "Filled ellipse",
+    "Trójkąt wypełniony": "Filled triangle", "Prostokąt wypełniony": "Filled rectangle",
+    **{f"{color} {shade}": f"{english_shade} {english_color}" for color, english_color in (
+        ("Czarny", "black"), ("Niebieski", "blue"), ("Zielony", "green"),
+        ("Cyjan", "cyan"), ("Czerwony", "red"), ("Fiolet", "purple"),
+        ("Żółty", "yellow"), ("Szary", "gray"),
+    ) for shade, english_shade in (("jasny", "Light"), ("ciemny", "Dark"))},
+}
+
+
 def _build_map_station_detail_rows(
     snapshots: list[dict[str, Any]],
     *,
     unit_system: str,
 ) -> list[dict[str, Any]]:
     stations = _build_map_station_marker_rows(snapshots)
+    translate = get_translator(get_app_language())
     details_by_callsign = {
         str(snapshot["display_callsign"]): snapshot
         for snapshot in snapshots
@@ -906,9 +936,20 @@ def _build_map_station_detail_rows(
                 comment_raw = aprs_data.get("comment_raw")
         station["comment"] = comment_raw if comment_raw is not None else snapshot["comment"]
         station["data"] = format_decoded_data_for_display(snapshot["data_raw"], unit_system)
+        for item in station["data"]:
+            # Object shape and color are parser-generated values, not user text.
+            if item["label"] in {"Kształt obiektu", "Kolor obiektu"}:
+                item["value"] = translate(_MAP_OBJECT_VALUE_KEYS.get(item["value"], item["value"]))
+            item["label"] = translate(_MAP_METRIC_LABEL_KEYS.get(item["label"], item["label"]))
         station["path"] = snapshot["path"]
         station["aprs_device_short"] = snapshot.get("aprs_device_short", "")
-        station["aprs_device"] = snapshot.get("aprs_device")
+        device = snapshot.get("aprs_device")
+        station["aprs_device"] = dict(device) if device else None
+        if station["aprs_device"]:
+            for field in ("class_label", "class_description"):
+                value = station["aprs_device"].get(field)
+                if value:
+                    station["aprs_device"][field] = translate(value)
         station["status_text"] = snapshot.get("status_text", "")
         station["speed"] = _speed_kmh(snapshot["data_raw"])
         station["course"] = _integer_value(snapshot["data_raw"].get("course_deg"))
