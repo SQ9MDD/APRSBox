@@ -91,6 +91,14 @@
         altitude: root.dataset.i18nAltitude || "Altitude",
         packetType: root.dataset.i18nPacketType || "Packet type",
         comment: root.dataset.i18nComment || "Comment",
+        position: root.dataset.i18nPosition || "Position",
+        status: root.dataset.i18nStatus || "Status",
+        sendMessage: root.dataset.i18nSendMessage || "Send message",
+        viewDetails: root.dataset.i18nViewDetails || "View details",
+        vendor: root.dataset.i18nVendor || "Vendor",
+        model: root.dataset.i18nModel || "Model",
+        deviceClass: root.dataset.i18nClass || "Class",
+        classDescription: root.dataset.i18nClassDescription || "Class description",
         showTracks: root.dataset.i18nShowTracks || "Show tracks",
         hideTracks: root.dataset.i18nHideTracks || "Hide tracks",
         showCoverage: root.dataset.i18nShowCoverage || "Show coverage",
@@ -1583,6 +1591,8 @@
                 data: previous.data,
                 path: previous.path,
                 aprs_device_short: previous.aprs_device_short,
+                aprs_device: previous.aprs_device,
+                status_text: previous.status_text,
                 speed: previous.speed,
                 course: previous.course,
                 altitude: previous.altitude,
@@ -2022,43 +2032,68 @@
     }
 
     function tooltipHtml(station) {
-        const lines = [];
+        const callsign = station.display_callsign || station.callsign || "";
+        const iconPath = `${staticRoot}${station.symbol_icon || aprsSymbolIconFallback}`;
         const detailHref = station.detail_href && station.detail_href.startsWith("/") ? `${rootPath}${station.detail_href}` : (station.detail_href || "");
-        const title = detailHref
-            ? `<a class="map-station-link" href="${escapeHtml(detailHref)}">${escapeHtml(station.display_callsign || station.callsign || "")}</a>`
-            : `<strong>${escapeHtml(station.display_callsign || station.callsign || "")}</strong>`;
-        const heardAt = formatTimestamp(station.last_heard_at);
-        const heardAge = formatAge(station.last_heard_age_s);
-        lines.push(title);
-        if (station.aprs_device_short) {
-            lines.push(`<span><strong>${escapeHtml(i18n.aprsClient)}:</strong> ${escapeHtml(station.aprs_device_short)}</span>`);
+        const rows = [];
+        const add = (label, value, cssClass = "") => {
+            if (value === undefined || value === null || value === "") return;
+            const text = String(value);
+            const content = cssClass ? text.split(/(https?:\/\/[^\s<>]+)/gi).map((part) => (
+                /^https?:\/\//i.test(part)
+                    ? `<a href="${escapeHtml(part)}" target="_blank" rel="noopener noreferrer">${escapeHtml(part)}</a>`
+                    : escapeHtml(part)
+            )).join("") : escapeHtml(text);
+            rows.push(`<dt>${escapeHtml(label)}</dt><dd class="${cssClass}">${content}</dd>`);
+        };
+        const age = formatAge(station.last_heard_age_s);
+        const heard = formatTimestamp(station.last_heard_at);
+        add(station.activity_label || i18n.lastActivity, heard ? `${heard}${age ? ` (${age})` : ""}` : "");
+        add(i18n.position, `${Number(station.latitude).toFixed(5)}, ${Number(station.longitude).toFixed(5)}`);
+        add(i18n.comment, station.comment, "map-popup-comment");
+        add(i18n.status, station.status_text, "map-popup-status");
+        add(i18n.aprsClient, station.aprs_device_short);
+        const device = station.aprs_device || {};
+        add("TOCALL", device.identifier_kind === "tocall" ? device.actual_identifier : "");
+        add(i18n.vendor, device.vendor);
+        add(i18n.model, device.model);
+        add(i18n.deviceClass, device.class_label);
+        add(i18n.classDescription, device.class_description);
+        add("OS", device.os);
+        add(i18n.source, station.source);
+        add(i18n.destination, station.destination);
+        add(i18n.path, station.path);
+
+        const metrics = [];
+        const metric = (label, value, icon) => {
+            if (value === undefined || value === null || value === "") return;
+            metrics.push(`<div class="map-popup-metric"><span class="map-popup-metric-icon" aria-hidden="true">${icon}</span><span><span class="map-popup-metric-label">${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></span></div>`);
+        };
+        const bearing = Number.isFinite(defaultView.latitude) && Number.isFinite(defaultView.longitude)
+            ? `, ${Math.round(bearingBetweenPoints({ lat: defaultView.latitude, lng: defaultView.longitude }, { lat: station.latitude, lng: station.longitude }))}°` : "";
+        const svg = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+        if (Number.isFinite(station.distance_km)) metric(i18n.distance, formatDistance(station.distance_km) + bearing, svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'));
+        if (Number.isFinite(station.phg_power_w)) {
+            const phg = [`${station.phg_power_w} W`];
+            if (Number.isFinite(station.phg_height_ft)) phg.push(`${Math.round(station.phg_height_ft * 0.3048)} m`);
+            if (Number.isFinite(station.phg_gain_dbi)) phg.push(`${station.phg_gain_dbi} dBi`);
+            if (station.phg_direction) phg.push(station.phg_direction);
+            metric("PHG", phg.join(", "), svg('<path d="M12 12 8 21h8l-4-9M9 17h6"/><circle cx="12" cy="8" r="2"/><path d="M7 4a6 6 0 0 0 0 8M17 4a6 6 0 0 1 0 8"/>'));
         }
-        if (heardAt) {
-            lines.push(`<span><strong>${escapeHtml(station.activity_label || i18n.lastActivity)}:</strong> ${escapeHtml(heardAt)}</span>`);
+        if (Number.isFinite(station.qsy_frequency_mhz)) metric("QSY", `${station.qsy_frequency_mhz.toFixed(3)} MHz`, svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="m6 8 11-5M12 12h6M12 16h6"/><circle cx="7" cy="14" r="2"/>'));
+        for (const item of station.data || []) {
+            if (item && item.label && item.value && !/^(PHG|QSY)/i.test(item.label)) metric(item.label, item.value, item.icon ? `<img src="${escapeHtml(staticRoot + "icons/" + item.icon)}" alt="">` : "◈");
         }
-        if (heardAge) {
-            lines.push(`<span><strong>${escapeHtml(station.activity_age_label || i18n.age)}:</strong> ${escapeHtml(heardAge)}</span>`);
-        }
-        if (station.source) {
-            lines.push(`<span><strong>${escapeHtml(i18n.source)}:</strong> ${escapeHtml(station.source)}</span>`);
-        }
-        if (station.path) {
-            lines.push(`<span><strong>${escapeHtml(i18n.path)}:</strong> ${escapeHtml(station.path)}</span>`);
-        }
-        if (Number.isFinite(station.distance_km)) {
-            lines.push(`<span><strong>${escapeHtml(i18n.distance)}:</strong> ${escapeHtml(formatDistance(station.distance_km))}</span>`);
-        }
-        if (station.comment) {
-            lines.push(`<span><strong>${escapeHtml(i18n.comment)}:</strong> ${escapeHtml(station.comment)}</span>`);
-        }
-        if (Number.isFinite(station.altitude)) {
-            lines.push(`<span><strong>${escapeHtml(i18n.altitude)}:</strong> ${escapeHtml(`${station.altitude} m`)}</span>`);
-        }
-        const decodedData = renderDecodedData(station.data);
-        if (decodedData) {
-            lines.push(`<div class="map-station-tooltip-data-section">${decodedData}</div>`);
-        }
-        return `<div class="map-station-tooltip">${lines.join("")}</div>`;
+        const rfDate = parseUtcDate(station.last_heard_rf_at);
+        const rfTime = rfDate === null ? NaN : rfDate.getTime();
+        const recentRf = Number.isFinite(rfTime) && Date.now() - rfTime < 3600000;
+        const latestIsRf = recentRf && station.last_heard_at === station.last_heard_rf_at;
+        const relayed = String(station.path || "").split(",").some((part) => part.trim().endsWith("*"));
+        const badge = recentRf ? (latestIsRf ? (relayed ? "RF via digi" : "RF direct") : "RF")
+            : (station.last_seen_aprsis_at ? "APRS-IS only" : "");
+        const badgeClass = recentRf ? (latestIsRf && relayed ? "relayed" : "direct") : "internet";
+        const messageHref = `${rootPath}/messages?callsign=${encodeURIComponent(callsign)}`;
+        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(station.entity_class || station.packet_type || "")}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
     }
 
     function resolveSymbolOverlay(symbolTable) {
@@ -2151,9 +2186,11 @@
         spiderfier.legColors.usual = "#7a8a94";
         spiderfier.legColors.highlighted = "#f59e0b";
         spiderfier.addListener("click", function (marker) {
-            const station = marker && marker.aprsStation;
-            if (station && station.detail_href) {
-                window.location.href = station.detail_href;
+            if (marker && !markerSpiderfyHoverEnabled) {
+                const popup = marker.getPopup();
+                popup.options.maxWidth = Math.min(352, Math.max(180, map.getSize().x - 30));
+                popup.options.maxHeight = Math.max(100, map.getSize().y - 40);
+                marker.openPopup();
             }
         });
         spiderfier.addListener("spiderfy", function (markers) {
@@ -2435,6 +2472,7 @@
             iconSize: aprsIconSize,
             iconAnchor: aprsIconAnchor,
             tooltipAnchor: [0, -10],
+            popupAnchor: [0, -10],
         });
     }
 
@@ -2707,6 +2745,7 @@
                 ? station.data.map((item) => `${item.label || ""}:${item.value || ""}:${item.icon || ""}`).join(";")
                 : "",
             String(station.aprs_device_short || ""),
+            JSON.stringify([station.status_text, station.aprs_device, station.last_heard_rf_at, station.phg_power_w, station.phg_height_ft, station.phg_gain_dbi, station.phg_direction, station.qsy_frequency_mhz, station.destination, station.entity_class]),
         ].join("|");
     }
 
@@ -2734,29 +2773,27 @@
     }
 
     function syncMarkerInteractions(marker, station, tooltipContent) {
-        if (marker.getTooltip()) {
-            marker.setTooltipContent(tooltipContent);
-        } else {
-            marker.bindTooltip(tooltipContent, {
-                direction: "top",
-                className: "aprs-tooltip",
-                opacity: 0.96,
-                sticky: true,
-            });
+        if (marker.getPopup()) {
+            marker.setPopupContent(tooltipContent);
+            return;
         }
-        if (marker.aprsboxClickHandler) {
-            marker.off("click", marker.aprsboxClickHandler);
-            delete marker.aprsboxClickHandler;
-        }
-        if (station.detail_href) {
-            marker.aprsboxClickHandler = function () {
-                if (markerSpiderfierActive && !markerSpiderfyHoverEnabled) {
-                    return;
-                }
-                window.location.href = station.detail_href;
-            };
-            marker.on("click", marker.aprsboxClickHandler);
-        }
+        // OMS handles clicks itself when hover-spiderfying is unavailable.
+        // Bind a popup without Leaflet's automatic click handler so a click
+        // that expands overlapping markers does not also open a popup.
+        marker.bindPopup(tooltipContent, {
+            className: "map-station-popup-container",
+            maxWidth: Math.min(352, Math.max(180, map.getSize().x - 30)),
+            maxHeight: Math.max(100, map.getSize().y - 40),
+            autoPanPadding: [12, 12],
+        });
+        marker.off("click", marker._openPopup, marker);
+        marker.on("click", function () {
+            if (markerSpiderfierActive && !markerSpiderfyHoverEnabled) return;
+            const popup = marker.getPopup();
+            popup.options.maxWidth = Math.min(352, Math.max(180, map.getSize().x - 30));
+            popup.options.maxHeight = Math.max(100, map.getSize().y - 40);
+            marker.openPopup();
+        });
     }
 
     function removeMissingLayerRecords(recordsByKey, layerGroup, nextKeys, beforeRemove = null) {
@@ -2872,7 +2909,7 @@
         if (!existing) {
             const marker = window.L.marker([station.latitude, station.longitude], {
                 icon: buildStationIcon(station),
-                keyboard: false,
+                keyboard: true,
             });
             marker.aprsStation = station;
             syncMarkerInteractions(marker, station, nextTooltipContent);

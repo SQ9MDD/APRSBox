@@ -900,6 +900,8 @@ def _build_map_station_detail_rows(
         station["data"] = format_decoded_data_for_display(snapshot["data_raw"], unit_system)
         station["path"] = snapshot["path"]
         station["aprs_device_short"] = snapshot.get("aprs_device_short", "")
+        station["aprs_device"] = snapshot.get("aprs_device")
+        station["status_text"] = snapshot.get("status_text", "")
         station["speed"] = _speed_kmh(snapshot["data_raw"])
         station["course"] = _integer_value(snapshot["data_raw"].get("course_deg"))
         station["altitude"] = _altitude_meters(snapshot["data_raw"])

@@ -1217,3 +1217,44 @@
         align-self: flex-start;
     }
 }
+
+/* Station information uses the same compact card layout as APRSBoxlite. */
+.map-station-popup-container .leaflet-popup-content-wrapper,
+.map-station-popup-container .leaflet-popup-tip {
+    border: 1px solid #3d5b78;
+    background: #0b1829;
+    color: #e9f3ff;
+}
+.map-station-popup-container .leaflet-popup-content { margin: 11px 14px; }
+.map-station-popup { display: flex; min-width: 0; flex-direction: column; gap: .18rem; overflow-wrap: anywhere; }
+.map-popup-header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-right: 18px; margin-bottom: 8px; }
+.map-popup-symbol { position: relative; display: grid; flex: 0 0 42px; height: 42px; place-items: center; border: 1px solid #3d5b78; border-radius: 9px; background: #17344f; }
+.map-popup-symbol img { width: 28px; height: 28px; object-fit: contain; }
+.map-popup-header strong { display: block; font-size: 15px; }
+.map-popup-type { display: block; color: #a7bdd3; font-size: 11px; }
+.map-popup-rf { display: flex; align-items: center; width: fit-content; margin-left: auto; padding: 5px 9px; border: 1px solid #52697c; border-radius: 6px; background: #1b2b3a; color: #bac9d7; font-size: 11px; font-weight: 700; }
+.map-popup-rf.is-direct { border-color: #428f68; background: #143d2c; color: #a5edc1; }
+.map-popup-rf.is-relayed { border-color: #a48244; background: #42351e; color: #f4d58b; }
+.map-popup-rf.is-internet { border-color: #477caa; background: #18354d; color: #a9d8ff; }
+.map-popup-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.map-popup-metric { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px; border: 1px solid #294a65; border-radius: 7px; background: #10263b; }
+.map-popup-metric-icon { color: #7dc8ff; font-size: 19px; line-height: 1; }
+.map-popup-metric-icon svg, .map-popup-metric-icon img { display: block; width: 19px; height: 19px; }
+.map-popup-metric-label { display: block; color: #a7bdd3; font-size: 10px; }
+.map-popup-metric strong { display: block; font-size: 12px; }
+.map-station-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; row-gap: .18rem; margin: 0; }
+.map-station-fields dt { color: #a7bdd3; font-weight: 400; }
+.map-station-fields dd { min-width: 0; margin: 0; font-weight: 600; }
+.map-station-fields .map-popup-comment, .map-station-fields .map-popup-comment a { color: #7dc8ff; }
+.map-station-fields .map-popup-status, .map-station-fields .map-popup-status a { color: #f4d58b; }
+.map-station-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.map-station-actions a { padding: 5px 8px; border: 1px solid #436d91; border-radius: 5px; background: #17344f; color: #e9f3ff; font-size: 11px; text-decoration: none; }
+.map-station-actions a.map-popup-message { border-color: #55a67c; background: #19513b; color: #e5fff0; }
+:root[data-theme="light"] .map-station-popup-container .leaflet-popup-content-wrapper,
+:root[data-theme="light"] .map-station-popup-container .leaflet-popup-tip { border-color: #a9c3d8; background: #f4f8fc; color: #172b3c; }
+:root[data-theme="light"] .map-popup-symbol, :root[data-theme="light"] .map-popup-metric { background: #e4eff7; border-color: #bfd2e0; }
+:root[data-theme="light"] .map-popup-type, :root[data-theme="light"] .map-popup-metric-label, :root[data-theme="light"] .map-station-fields dt { color: #526c81; }
+:root[data-theme="light"] .map-popup-metric-icon, :root[data-theme="light"] .map-station-fields .map-popup-comment, :root[data-theme="light"] .map-station-fields .map-popup-comment a { color: #286b9e; }
+:root[data-theme="light"] .map-station-fields .map-popup-status, :root[data-theme="light"] .map-station-fields .map-popup-status a { color: #755416; }
+:root[data-theme="light"] .map-station-actions a { border-color: #9eb9ce; background: #e4eff7; color: #172b3c; }
+:root[data-theme="light"] .map-station-actions a.map-popup-message { border-color: #77b493; background: #def4e7; color: #215d3a; }

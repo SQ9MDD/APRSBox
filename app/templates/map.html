@@ -48,6 +48,14 @@
             data-i18n-altitude="{{ t('Altitude') }}"
             data-i18n-packet-type="{{ t('Packet type') }}"
             data-i18n-comment="{{ t('Comment') }}"
+            data-i18n-position="{{ t('Position') }}"
+            data-i18n-status="{{ t('Status') }}"
+            data-i18n-send-message="{{ t('Send message') }}"
+            data-i18n-view-details="{{ t('View details') }}"
+            data-i18n-vendor="{{ t('Vendor') }}"
+            data-i18n-model="{{ t('Model') }}"
+            data-i18n-class="{{ t('Class') }}"
+            data-i18n-class-description="{{ t('Class description') }}"
             data-i18n-reset-view="{{ t('Reset view') }}"
             data-i18n-callsign="{{ t('Callsign') }}"
             data-i18n-latest-packet="{{ t('Latest packet') }}"
@@ -224,5 +232,5 @@
 {% endif %}
 <script src="{{ request.scope.root_path }}/static/js/map-latest-overlay.js?v={{ app_version }}-live-frame-1"></script>
 <script src="{{ request.scope.root_path }}/static/js/map-scroller-overlay.js?v={{ app_version }}-live-frame-1"></script>
-<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-track-colors-1"></script>
+<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-station-popup-1"></script>
 {% endblock %}
