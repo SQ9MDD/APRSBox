@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.30.dev - 2026-12-01
+- `Karte / Stationen`: Ein Klick auf eine Markierung öffnet ein Informationsfenster im Stil von APRSBoxlite mit Stationsdaten, Empfangsstatus sowie Aktionen für Nachrichten und Details. Gruppierung und Trennung überlappender Markierungen bleiben erhalten.
+
 ## 1.12.29.dev - 2026-10-17
 - `Web / IPv6`: Die HTTP- und HTTPS-Oberfläche lauscht auf IPv4 und IPv6, wenn IPv6 verfügbar ist; andernfalls verwendet sie weiterhin IPv4. Dies gilt für systemd-/OpenRC-Installationen und den Docker-Container.
 - `HTTPS / Weiterleitung`: Der Dienst auf Port 80 nimmt IPv4- und IPv6-Verbindungen an und erhält IPv6-Adressen in eckigen Klammern im `Location`-Header korrekt bei.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.30.dev - 2026-12-01
+- `Map / stations`: clicking a marker opens an APRSBoxlite-style information popup with station data, reception status, and message and details actions. Marker clustering and separation of overlapping markers remain available.
+
 ## 1.12.29.dev - 2026-10-17
 - `Web / IPv6`: the HTTP and HTTPS web interface listens on IPv4 and IPv6 when IPv6 is available; otherwise it continues to use IPv4. This applies to systemd/OpenRC installations and the Docker container.
 - `HTTPS / redirect`: the port 80 service accepts IPv4 and IPv6 connections and correctly preserves bracketed IPv6 addresses in the `Location` header.

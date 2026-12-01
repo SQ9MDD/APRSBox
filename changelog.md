@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.30.dev - 01.12.2026
+- `Mapa / stacje`: kliknięcie znacznika otwiera okno informacji wzorowane na APRSBoxlite, z danymi stacji, statusem odbioru oraz przyciskami wiadomości i szczegółów. Zachowano grupowanie i rozdzielanie nakładających się znaczników.
+
 ## 1.12.29.dev - 17.10.2026
 - `Web / IPv6`: panel HTTP i HTTPS nasłuchuje na IPv4 i IPv6, gdy IPv6 jest dostępne w systemie; w przeciwnym razie pozostaje przy IPv4. Zmiana obejmuje instalacje systemd/OpenRC i kontener Docker.
 - `HTTPS / przekierowanie`: usługa na porcie 80 przyjmuje połączenia IPv4 i IPv6 oraz poprawnie zachowuje adres IPv6 w nawiasach kwadratowych w nagłówku `Location`.
