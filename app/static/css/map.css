@@ -1242,8 +1242,8 @@
 .map-popup-metric-icon svg, .map-popup-metric-icon img { display: block; width: 19px; height: 19px; }
 .map-popup-metric-label { display: block; color: #a7bdd3; font-size: 10px; }
 .map-popup-metric strong { display: block; font-size: 12px; }
-.map-station-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 10px; row-gap: .18rem; margin: 0; }
-.map-station-fields dt { color: #a7bdd3; font-weight: 400; }
+.map-station-fields { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); column-gap: 10px; row-gap: .18rem; margin: 0; }
+.map-station-fields dt { min-width: 0; color: #a7bdd3; font-weight: 400; overflow-wrap: anywhere; }
 .map-station-fields dd { min-width: 0; margin: 0; font-weight: 600; }
 .map-station-fields .map-popup-comment, .map-station-fields .map-popup-comment a { color: #7dc8ff; }
 .map-station-fields .map-popup-status, .map-station-fields .map-popup-status a { color: #f4d58b; }

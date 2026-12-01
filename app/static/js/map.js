@@ -2187,10 +2187,7 @@
         spiderfier.legColors.highlighted = "#f59e0b";
         spiderfier.addListener("click", function (marker) {
             if (marker && !markerSpiderfyHoverEnabled) {
-                const popup = marker.getPopup();
-                popup.options.maxWidth = Math.min(352, Math.max(180, map.getSize().x - 30));
-                popup.options.maxHeight = Math.max(100, map.getSize().y - 40);
-                marker.openPopup();
+                openStationPopup(marker);
             }
         });
         spiderfier.addListener("spiderfy", function (markers) {
@@ -2772,6 +2769,22 @@
         ].join("|");
     }
 
+    function stationPopupDimensions() {
+        const availableWidth = Math.max(1, map.getSize().x - 50);
+        return {
+            minWidth: Math.min(320, availableWidth),
+            maxWidth: Math.min(420, availableWidth),
+            maxHeight: Math.max(1, map.getSize().y - 90),
+        };
+    }
+
+    function openStationPopup(marker) {
+        const popup = marker.getPopup();
+        if (!popup) return;
+        Object.assign(popup.options, stationPopupDimensions());
+        marker.openPopup();
+    }
+
     function syncMarkerInteractions(marker, station, tooltipContent) {
         if (marker.getPopup()) {
             marker.setPopupContent(tooltipContent);
@@ -2782,17 +2795,13 @@
         // that expands overlapping markers does not also open a popup.
         marker.bindPopup(tooltipContent, {
             className: "map-station-popup-container",
-            maxWidth: Math.min(352, Math.max(180, map.getSize().x - 30)),
-            maxHeight: Math.max(100, map.getSize().y - 40),
+            ...stationPopupDimensions(),
             autoPanPadding: [12, 12],
         });
         marker.off("click", marker._openPopup, marker);
         marker.on("click", function () {
             if (markerSpiderfierActive && !markerSpiderfyHoverEnabled) return;
-            const popup = marker.getPopup();
-            popup.options.maxWidth = Math.min(352, Math.max(180, map.getSize().x - 30));
-            popup.options.maxHeight = Math.max(100, map.getSize().y - 40);
-            marker.openPopup();
+            openStationPopup(marker);
         });
     }
 
@@ -3312,6 +3321,11 @@
         persistView();
     });
     map.on("resize", function () {
+        const popup = map._popup;
+        if (popup && popup.options.className === "map-station-popup-container") {
+            Object.assign(popup.options, stationPopupDimensions());
+            popup.update();
+        }
         anchorRulerToFrameIfIdle();
         renderMaidenheadGrid();
         syncStatus();
