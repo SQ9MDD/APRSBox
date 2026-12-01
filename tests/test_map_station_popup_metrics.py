@@ -47,6 +47,15 @@ class MapStationPopupMetricsTests(unittest.TestCase):
         self.assertIn('Temperatura', html)
         self.assertIn('C103', html)
 
+    def test_comment_and_status_have_separate_rows_even_when_status_is_missing(self) -> None:
+        station = {"callsign": "SQ9MDD", "latitude": 52, "longitude": 21,
+                   "comment": "PHG5124 430.300MHz Station text", "data": []}
+        html = self.render_popup(station)
+        self.assertIn('PHG5124 430.300MHz Station text', html)
+        self.assertIn('<dt>Status</dt><dd class="">–</dd>', html)
+        station["status_text"] = 'On air'
+        self.assertIn('<dt>Status</dt><dd class="map-popup-status">On air</dd>', self.render_popup(station))
+
     def test_mobile_metric_icons_use_lite_outlines_instead_of_black_images(self) -> None:
         data = format_decoded_data_for_display({
             "course_deg": 145, "speed_knots": 2, "altitude_ft": 420,

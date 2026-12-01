@@ -896,7 +896,15 @@ def _build_map_station_detail_rows(
         snapshot = details_by_callsign.get(str(station["display_callsign"]))
         if snapshot is None:
             continue
-        station["comment"] = snapshot["comment"]
+        # Older projections predate comment_raw. Recover it from the stored
+        # position frame where possible until the station sends a new one.
+        comment_raw = snapshot.get("comment_raw")
+        if comment_raw is None:
+            parsed = parse_tnc2_frame(str(snapshot.get("raw_text") or "")) or {}
+            aprs_data = parsed.get("aprs_data") or {}
+            if aprs_data.get("packet_group") in {"position", "object"}:
+                comment_raw = aprs_data.get("comment_raw")
+        station["comment"] = comment_raw if comment_raw is not None else snapshot["comment"]
         station["data"] = format_decoded_data_for_display(snapshot["data_raw"], unit_system)
         station["path"] = snapshot["path"]
         station["aprs_device_short"] = snapshot.get("aprs_device_short", "")

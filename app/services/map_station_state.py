@@ -222,7 +222,7 @@ def update_map_station_state_for_frame(
     elif packet_group == "status" and str(aprs_data.get("comment") or "").strip():
         updated_component = dict(existing or {})
         updated_component["_pending_status_text"] = str(aprs_data["comment"])
-        if existing is not None and not str(existing.get("status_text") or "").strip():
+        if existing is not None:
             updated_component["status_text"] = str(aprs_data["comment"])
     else:
         built = content._build_station_snapshots_from_rows(

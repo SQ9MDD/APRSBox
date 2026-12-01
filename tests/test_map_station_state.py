@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 from app.db import execute, fetch_one, init_db, reset_runtime_operational_data
 from app.services import content
 from app.services.content import projected_station_list, station_summary
-from app.services.map_service import get_map_station_markers_payload
+from app.services.map_service import get_map_station_details_payload, get_map_station_markers_payload
 from app.services.map_station_state import (
     expire_map_station_state,
     read_map_station_rf_snapshots,
@@ -135,6 +136,43 @@ class MapStationStateTests(unittest.TestCase):
             self.assertIsNotNone(row)
             self.assertIn('"status_text":"Station online"', str(row["snapshot_json"]))
             self.assertEqual(get_map_station_markers_payload()["station_count"], 1)
+
+    def test_map_preserves_position_comment_and_latest_independent_status(self) -> None:
+        with temporary_database():
+            rebuild_map_station_state(force=True)
+            process_normalized_tnc2_rx(
+                "SQ9MDD>APRS:!5215.01N/02055.62E>PHG5124 430.300MHz Station text",
+                source="RF", source_kind="rf", timestamp="2026-01-01T00:00:00+00:00",
+            )
+            first = get_map_station_details_payload()["stations"][0]
+            self.assertEqual(first["comment"], "PHG5124 430.300MHz Station text")
+            self.assertEqual(first["status_text"], "")
+            for index, status in enumerate(("First status", "Latest status"), start=1):
+                process_normalized_tnc2_rx(
+                    "SQ9MDD>APRS:>" + status,
+                    source="RF", source_kind="rf", timestamp=f"2026-01-01T00:0{index}:00+00:00",
+                )
+            live = get_map_station_details_payload()["stations"][0]
+            self.assertEqual(live["comment"], "PHG5124 430.300MHz Station text")
+            self.assertEqual(live["status_text"], "Latest status")
+            rebuild_map_station_state(force=True)
+            rebuilt = get_map_station_details_payload()["stations"][0]
+            self.assertEqual(rebuilt["comment"], live["comment"])
+            self.assertEqual(rebuilt["status_text"], "Latest status")
+
+    def test_map_recovers_raw_comment_from_old_projection(self) -> None:
+        with temporary_database():
+            rebuild_map_station_state(force=True)
+            process_normalized_tnc2_rx(
+                "SQ9MDD>APRS:!5215.01N/02055.62E>PHG5124 430.300MHz Station text",
+                source="RF", source_kind="rf", timestamp="2026-01-01T00:00:00+00:00",
+            )
+            row = fetch_one("SELECT snapshot_json FROM map_station_state WHERE station_key = ?", ("SQ9MDD",))
+            snapshot = json.loads(row["snapshot_json"])
+            snapshot.pop("comment_raw")
+            execute("UPDATE map_station_state SET snapshot_json = ? WHERE station_key = ?", (json.dumps(snapshot), "SQ9MDD"))
+            station = get_map_station_details_payload()["stations"][0]
+            self.assertEqual(station["comment"], "PHG5124 430.300MHz Station text")
 
     def test_runtime_history_reset_invalidates_projection(self) -> None:
         with temporary_database():

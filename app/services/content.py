@@ -3357,6 +3357,8 @@ def _build_station_snapshots_from_rows(
             station["symbol_code"] = symbol_code
         if not station["comment"] and aprs_data.get("comment"):
             station["comment"] = aprs_data["comment"]
+        if not station.get("comment_raw") and packet_group in {"position", "object"}:
+            station["comment_raw"] = str(aprs_data.get("comment_raw") or "")
         if (
             not station.get("status_text")
             and str(aprs_data.get("packet_group") or "").strip().lower() == "status"
@@ -3401,6 +3403,7 @@ def _merge_station_snapshots(
         "symbol_code",
         "symbol_icon",
         "comment",
+        "comment_raw",
         "latitude",
         "longitude",
         "aprs_device",
@@ -3515,6 +3518,7 @@ def _new_station_snapshot(
         "symbol_code": "",
         "symbol_icon": get_aprs_symbol_icon_fallback_path() if materialize_display else "",
         "comment": "",
+        "comment_raw": "",
         "status_text": "",
         "data_raw": {},
         "mic_e": None,
@@ -4472,6 +4476,7 @@ def _parse_object_packet(info: str) -> dict[str, Any] | None:
         "symbol": f"{symbol_table}{symbol_code}",
         "comment": info[37:].strip(),
     }
+    result["comment_raw"] = result["comment"]
     object_extension = _parse_object_extension(result["symbol"], result["comment"])
     if object_extension:
         result["data"] = object_extension
@@ -4685,6 +4690,7 @@ def _parse_weather_fields(text: str) -> dict[str, float | int] | None:
 
 def _attach_comment_extensions(result: dict[str, Any]) -> None:
     comment = result.get("comment", "") or ""
+    result.setdefault("comment_raw", comment)
     data: dict[str, Any] = dict(result.get("data", {}) or {})
     preserve_qsy_callsign_in_comment = False
     is_weather_context = bool(result.get("packet_group") == "weather" or result.get("symbol", "").endswith("_"))

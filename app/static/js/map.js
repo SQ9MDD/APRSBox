@@ -2051,7 +2051,7 @@
         add(station.activity_label || i18n.lastActivity, heard ? `${heard}${age ? ` (${age})` : ""}` : "");
         add(i18n.position, `${Number(station.latitude).toFixed(5)}, ${Number(station.longitude).toFixed(5)}`);
         add(i18n.comment, station.comment, "map-popup-comment");
-        add(i18n.status, station.status_text, "map-popup-status");
+        add(i18n.status, station.status_text || "–", station.status_text ? "map-popup-status" : "");
         add(i18n.aprsClient, station.aprs_device_short);
         const device = station.aprs_device || {};
         add("TOCALL", device.identifier_kind === "tocall" ? device.actual_identifier : "");
