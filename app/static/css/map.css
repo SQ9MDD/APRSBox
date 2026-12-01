@@ -1240,6 +1240,7 @@
 .map-popup-metric { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px; border: 1px solid #294a65; border-radius: 7px; background: #10263b; }
 .map-popup-metric-icon { color: #7dc8ff; font-size: 19px; line-height: 1; }
 .map-popup-metric-icon svg, .map-popup-metric-icon img { display: block; width: 19px; height: 19px; }
+.map-popup-metric-icon img { filter: brightness(0) saturate(100%) invert(77%) sepia(37%) saturate(1145%) hue-rotate(174deg) brightness(105%); }
 .map-popup-metric-label { display: block; color: #a7bdd3; font-size: 10px; }
 .map-popup-metric strong { display: block; font-size: 12px; }
 .map-station-fields { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); column-gap: 10px; row-gap: .18rem; margin: 0; }
@@ -1254,6 +1255,7 @@
 :root[data-theme="light"] .map-station-popup-container .leaflet-popup-tip { border-color: #a9c3d8; background: #f4f8fc; color: #172b3c; }
 :root[data-theme="light"] .map-popup-symbol, :root[data-theme="light"] .map-popup-metric { background: #e4eff7; border-color: #bfd2e0; }
 :root[data-theme="light"] .map-popup-type, :root[data-theme="light"] .map-popup-metric-label, :root[data-theme="light"] .map-station-fields dt { color: #526c81; }
+:root[data-theme="light"] .map-popup-metric-icon img { filter: brightness(0) saturate(100%) invert(34%) sepia(54%) saturate(1003%) hue-rotate(166deg) brightness(94%); }
 :root[data-theme="light"] .map-popup-metric-icon, :root[data-theme="light"] .map-station-fields .map-popup-comment, :root[data-theme="light"] .map-station-fields .map-popup-comment a { color: #286b9e; }
 :root[data-theme="light"] .map-station-fields .map-popup-status, :root[data-theme="light"] .map-station-fields .map-popup-status a { color: #755416; }
 :root[data-theme="light"] .map-station-actions a { border-color: #9eb9ce; background: #e4eff7; color: #172b3c; }

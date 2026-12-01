@@ -2081,8 +2081,26 @@
             metric("PHG", phg.join(", "), svg('<path d="M12 12 8 21h8l-4-9M9 17h6"/><circle cx="12" cy="8" r="2"/><path d="M7 4a6 6 0 0 0 0 8M17 4a6 6 0 0 1 0 8"/>'));
         }
         if (Number.isFinite(station.qsy_frequency_mhz)) metric("QSY", `${station.qsy_frequency_mhz.toFixed(3)} MHz`, svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="m6 8 11-5M12 12h6M12 16h6"/><circle cx="7" cy="14" r="2"/>'));
+        // Use the same outlined pictograms as APRSBoxlite for common readings.
+        const metricIconPaths = {
+            "navigation-outline.svg": '<path d="m12 3 7 18-7-4-7 4 7-18Z"/>',
+            "speedometer.svg": '<path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/><circle cx="12" cy="14" r="1"/>',
+            "arrow-up.svg": '<path d="m3 19 7-12 4 7 2-3 5 8H3Z"/>',
+            "thermometer.svg": '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/>',
+            "water-percent.svg": '<path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/>',
+            "gauge.svg": '<circle cx="12" cy="12" r="9"/><path d="m12 12 4-4M8 16h8"/>',
+            "weather-windy.svg": '<path d="M3 8h12c4 0 4-5 1-5-1 0-2 1-2 2M2 12h17c4 0 4 5 1 5-1 0-2-1-2-2M4 16h8c3 0 3 5 0 5-1 0-2-1-2-2"/>',
+            "weather-windy-variant.svg": '<path d="M3 8h12c4 0 4-5 1-5-1 0-2 1-2 2M2 12h17c4 0 4 5 1 5-1 0-2-1-2-2M4 16h8"/>',
+        };
         for (const item of station.data || []) {
-            if (item && item.label && item.value && !/^(PHG|QSY)/i.test(item.label)) metric(item.label, item.value, item.icon ? `<img src="${escapeHtml(staticRoot + "icons/" + item.icon)}" alt="">` : "◈");
+            if (!item || !item.label || !item.value) continue;
+            const includedInPhg = Number.isFinite(station.phg_power_w)
+                && ["phg_power_w", "phg_height_ft", "phg_gain_dbi", "phg_direction"].includes(item.key);
+            const includedInQsy = Number.isFinite(station.qsy_frequency_mhz) && item.key === "qsy_frequency_mhz";
+            if (includedInPhg || includedInQsy) continue;
+            const icon = metricIconPaths[item.icon] ? svg(metricIconPaths[item.icon])
+                : item.icon ? `<img src="${escapeHtml(staticRoot + "icons/" + item.icon)}" alt="">` : "◈";
+            metric(item.label, item.value, icon);
         }
         const rfDate = parseUtcDate(station.last_heard_rf_at);
         const rfTime = rfDate === null ? NaN : rfDate.getTime();
@@ -2739,7 +2757,7 @@
             String(station.comment || ""),
             Number.isFinite(station.altitude) ? String(station.altitude) : "",
             Array.isArray(station.data)
-                ? station.data.map((item) => `${item.label || ""}:${item.value || ""}:${item.icon || ""}`).join(";")
+                ? station.data.map((item) => `${item.key || ""}:${item.label || ""}:${item.value || ""}:${item.icon || ""}`).join(";")
                 : "",
             String(station.aprs_device_short || ""),
             JSON.stringify([station.status_text, station.aprs_device, station.last_heard_rf_at, station.phg_power_w, station.phg_height_ft, station.phg_gain_dbi, station.phg_direction, station.qsy_frequency_mhz, station.destination, station.entity_class]),

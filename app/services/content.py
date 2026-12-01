@@ -4956,20 +4956,20 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
 
     phg_power_w = metrics.get("phg_power_w")
     if phg_power_w is not None:
-        items.append(_weather_item("gauge.svg", "Moc PHG", f"{int(phg_power_w)} W"))
+        items.append(_weather_item("gauge.svg", "Moc PHG", f"{int(phg_power_w)} W", key="phg_power_w"))
 
     phg_height_ft = metrics.get("phg_height_ft")
     if phg_height_ft is not None:
         value = f"{int(phg_height_ft)} ft" if use_imperial else f"{int(round(float(phg_height_ft) * 0.3048))} m"
-        items.append(_weather_item("arrow-up.svg", "Wysokość PHG", value))
+        items.append(_weather_item("arrow-up.svg", "Wysokość PHG", value, key="phg_height_ft"))
 
     phg_gain_dbi = metrics.get("phg_gain_dbi")
     if phg_gain_dbi is not None:
-        items.append(_weather_item("speedometer.svg", "Zysk PHG", f"{int(phg_gain_dbi)} dBi"))
+        items.append(_weather_item("speedometer.svg", "Zysk PHG", f"{int(phg_gain_dbi)} dBi", key="phg_gain_dbi"))
 
     phg_direction = metrics.get("phg_direction")
     if phg_direction is not None:
-        items.append(_weather_item("compass-outline.svg", "Kierunek PHG", str(phg_direction)))
+        items.append(_weather_item("compass-outline.svg", "Kierunek PHG", str(phg_direction), key="phg_direction"))
 
     object_shape = metrics.get("object_shape")
     if object_shape is not None:
@@ -4989,7 +4989,7 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
 
     qsy_frequency_mhz = metrics.get("qsy_frequency_mhz")
     if qsy_frequency_mhz is not None:
-        items.append(_weather_item("radio-handheld.svg", "QSY", f"{float(qsy_frequency_mhz):.3f} MHz"))
+        items.append(_weather_item("radio-handheld.svg", "QSY", f"{float(qsy_frequency_mhz):.3f} MHz", key="qsy_frequency_mhz"))
 
     qsy_tone = metrics.get("qsy_tone")
     if qsy_tone is not None:
@@ -5026,8 +5026,11 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
     return items
 
 
-def _weather_item(icon: str, label: str, value: str) -> dict[str, str]:
-    return {"icon": icon, "label": label, "value": value}
+def _weather_item(icon: str, label: str, value: str, *, key: str | None = None) -> dict[str, str]:
+    item = {"icon": icon, "label": label, "value": value}
+    if key is not None:
+        item["key"] = key
+    return item
 
 
 def _match_group(text: str, pattern: str) -> str:
