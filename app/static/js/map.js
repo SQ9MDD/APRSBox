@@ -2937,6 +2937,7 @@
             const marker = window.L.marker([station.latitude, station.longitude], {
                 icon: buildStationIcon(station),
                 keyboard: true,
+                riseOnHover: true,
             });
             marker.aprsStation = station;
             syncMarkerInteractions(marker, station, nextTooltipContent);
