@@ -12,6 +12,11 @@ htmlcov/
 .venv/
 venv/
 
+# Local environment overrides (keep the tracked example).
+.env
+.env.*
+!.env.example
+
 # Local SQLite runtime databases and sidecar files.
 *.db
 *.db-*

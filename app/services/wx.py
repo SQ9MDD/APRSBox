@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from app.db import connection_scope, fetch_all, fetch_one, get_app_setting, get_connection, log_event, set_app_setting, utc_now
 from app.services.content import get_active_tnc_interfaces, get_station_settings
 from app.services.outbound import build_wx_tnc2, enqueue_wx_job
+from app.services.outbound_url import OutboundUrlError, validate_http_url_static
 from app.services.tx_scope import (
     ALL_ACTIVE_INTERFACE_OPTION_VALUE,
     TX_SCOPE_ALL_ACTIVE,
@@ -786,6 +787,10 @@ def _normalize_wx_source_payload(payload: dict[str, Any]) -> dict[str, Any]:
     parsed_url = urlsplit(base_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
         raise WxValidationError("Base URL must be a valid HTTP or HTTPS URL.")
+    try:
+        validate_http_url_static(base_url, label="Base URL")
+    except OutboundUrlError as exc:
+        raise WxValidationError(str(exc)) from exc
     auth_type = str(payload.get("auth_type") or "none").strip().lower()
     if auth_type not in WX_AUTH_TYPES:
         raise WxValidationError("Unsupported WX auth type.")

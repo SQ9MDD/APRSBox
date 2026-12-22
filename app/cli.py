@@ -4,7 +4,12 @@ import argparse
 import getpass
 import sys
 
-from app.auth import create_user, ensure_admin_user, update_user_password
+from app.auth import (
+    create_user,
+    ensure_admin_user,
+    update_user_password,
+    validate_initial_admin_password,
+)
 from app.db import DEFAULT_EVENT_LOG_KEEP_ROWS, fetch_one, init_db, prune_event_logs, vacuum_database
 
 
@@ -18,6 +23,11 @@ def create_admin_command(args: argparse.Namespace) -> int:
     init_db()
     username = args.username or input("Initial admin username: ").strip()
     password = args.password or getpass.getpass("Initial admin password: ")
+    try:
+        password = validate_initial_admin_password(password)
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     created = ensure_admin_user(username=username, password=password)
     print("Admin user created." if created else "Admin user already exists.")
     return 0

@@ -378,9 +378,14 @@ initialize_database() {
     chown "$APP_USER":"$APP_USER" "$DB_PATH" 2>/dev/null || true
 }
 
+ADMIN_PASSWORD_GENERATED="0"
+
 prompt_admin() {
     ADMIN_USER="${ADMIN_USER:-admin}"
-    ADMIN_PASSWORD="${ADMIN_PASSWORD:-aprs}"
+    if [ -z "$ADMIN_PASSWORD" ]; then
+        ADMIN_PASSWORD="$("$VENV_DIR/bin/python" -c 'import secrets; print(secrets.token_urlsafe(18))')"
+        ADMIN_PASSWORD_GENERATED="1"
+    fi
 }
 
 create_admin_user() {
@@ -607,7 +612,12 @@ main() {
         log "Application URL: http://<your ip address>:8000"
     fi
     log "Login: $ADMIN_USER"
-    log "Password: $ADMIN_PASSWORD"
+    if [ "$ADMIN_PASSWORD_GENERATED" = "1" ]; then
+        log "Generated initial password: $ADMIN_PASSWORD"
+        log "Store this password now; change it after the first login."
+    else
+        log "Password: configured via APRSBOX_ADMIN_PASSWORD"
+    fi
     log ""
 }
 

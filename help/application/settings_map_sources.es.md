@@ -21,4 +21,4 @@ Este panel gestiona las fuentes de mosaicos disponibles en los mapas de APRSBox,
 - `Habilitar caché/proxy local` dirige las solicitudes a través de APRSBox y guarda localmente los mosaicos descargados.
 - `Establecer como predeterminado` elige esta fuente cuando el mapa no tiene otra selección guardada.
 
-Aquí solo se admiten proveedores estándar de mosaicos ráster Leaflet. Compruebe límites de uso, reglas de atribución y permiso para caché mediante proxy antes de habilitarlos. Un punto de partida es la [lista de proveedores de Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).
+Aquí solo se admiten proveedores estándar de mosaicos ráster Leaflet. Solo se aceptan plantillas `http://` y `https://`; los archivos locales y destinos loopback/privados/LAN se bloquean salvo que se permitan explícitamente con `APRSBOX_OUTBOUND_ALLOWED_HOSTS` o `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`. Compruebe límites de uso, reglas de atribución y permiso para caché mediante proxy antes de habilitarlos. Un punto de partida es la [lista de proveedores de Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).

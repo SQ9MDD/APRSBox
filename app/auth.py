@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 from typing import Any
 
 from app.db import execute, fetch_all, fetch_one, log_event, utc_now
@@ -135,6 +136,13 @@ def authenticate_user(username: str, password: str) -> UserIdentity | None:
         return None
     if not verify_password(password, user["password_hash"]):
         return None
+    if str(password or "").strip().lower() in _WEAK_INITIAL_PASSWORDS:
+        log_event(
+            "WARNING",
+            "auth",
+            f"Blocked login for {user['username']} using a known weak/default password; rotate it with the CLI.",
+        )
+        return None
     return UserIdentity(
         id=user["id"],
         username=user["username"],
@@ -148,6 +156,46 @@ def mark_user_login(user_id: int) -> None:
         "UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?",
         (utc_now(), utc_now(), user_id),
     )
+
+
+_WEAK_INITIAL_PASSWORDS = frozenset({
+    "aprs",
+    "admin",
+    "password",
+    "changeme",
+    "change-me",
+    "aprsbox",
+})
+
+
+def validate_initial_admin_password(password: str) -> str:
+    candidate = str(password or "")
+    if candidate.strip().lower() in _WEAK_INITIAL_PASSWORDS:
+        raise RuntimeError(
+            "The initial admin password must not use a well-known default password."
+        )
+    if len(candidate) < 8:
+        raise RuntimeError("The initial admin password must be at least 8 characters long.")
+    return candidate
+
+
+def generate_initial_admin_password() -> str:
+    return secrets.token_urlsafe(18)
+
+
+def initial_admin_credentials() -> tuple[str, str, bool]:
+    """Return (username, password, generated) for first-run admin seeding.
+
+    The historically documented default password ("aprs") is never used. If
+    APRSBOX_ADMIN_PASSWORD is not provided, a random password is generated and
+    the caller is expected to print it once to the operator console.
+    """
+    username = os.getenv("APRSBOX_ADMIN_USER", "admin").strip() or "admin"
+    configured = str(os.getenv("APRSBOX_ADMIN_PASSWORD", "") or "")
+    if configured:
+        password = validate_initial_admin_password(configured)
+        return username, password, False
+    return username, generate_initial_admin_password(), True
 
 
 def ensure_admin_user(username: str, password: str) -> bool:

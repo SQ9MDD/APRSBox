@@ -44,7 +44,7 @@ Optional parameters include wind gust, rain in the last hour, rain in 24 hours, 
 
 - `Home Assistant` uses the Home Assistant API and requires `Bearer token`.
 - `Domoticz` uses the Domoticz API and supports no authentication or `Basic auth`.
-- `Base URL` should point to the main system URL, for example `http://127.0.0.1:8123`.
+- `Base URL` should point to the main system URL, for example `http://homeassistant.local:8123`. Loopback, private/LAN and cloud-metadata destinations are blocked by default; explicitly allow an internal host with `APRSBOX_OUTBOUND_ALLOWED_HOSTS` (or `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`) if needed.
 - `Timeout (s)` limits how long APRSBox waits for the source response.
 - `Verify TLS certificate` should stay enabled for valid HTTPS certificates.
 - `Enable source` controls whether the source can be used for reads.

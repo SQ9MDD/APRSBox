@@ -8,6 +8,7 @@ from typing import Any
 
 from app import get_version
 from app.db import connect, log_event, utc_now
+from app.services.outbound_url import OutboundUrlError, validate_http_url_static, validate_http_url_template
 
 CONFIG_BACKUP_FORMAT = "aprsbox-config-backup"
 CONFIG_BACKUP_VERSION = 2
@@ -358,6 +359,46 @@ def _validate_table_payload(connection: sqlite3.Connection, table_payload: dict[
             if row_id in seen_ids:
                 raise ValueError(f"Backup table '{table_name}' contains duplicate id {row_id}.")
             seen_ids.add(row_id)
+    _validate_outbound_urls_in_backup(table_payload)
+
+
+def _validate_outbound_urls_in_backup(table_payload: dict[str, Any]) -> None:
+    """Reject backups that would inject local-file or SSRF URLs.
+
+    Configuration import is an alternative write path into the same tables
+    used by the map, WX and notification features, so it must enforce the same
+    outbound URL policy as the regular forms.
+    """
+    from app.services.map_service import _has_required_tile_tokens
+
+    for row in table_payload.get("map_sources", []):
+        url_template = str(row.get("url_template") or "").strip()
+        if not url_template:
+            raise ValueError("Backup map source URL template is required.")
+        if not _has_required_tile_tokens(url_template):
+            raise ValueError("Backup map source URL template must include {z}, {x}, and {y}.")
+        try:
+            validate_http_url_template(url_template, label="Backup map source URL template")
+        except OutboundUrlError as exc:
+            raise ValueError(str(exc)) from exc
+
+    for row in table_payload.get("wx_sources", []):
+        base_url = str(row.get("base_url") or "").strip()
+        if not base_url:
+            continue
+        try:
+            validate_http_url_static(base_url, label="Backup WX source base URL")
+        except OutboundUrlError as exc:
+            raise ValueError(str(exc)) from exc
+
+    for row in table_payload.get("notification_transports", []):
+        url = str(row.get("url") or "").strip()
+        if not url:
+            continue
+        try:
+            validate_http_url_static(url, label="Backup notification URL")
+        except OutboundUrlError as exc:
+            raise ValueError(str(exc)) from exc
 
 
 def _export_table_rows(connection: sqlite3.Connection, table_name: str) -> list[dict[str, Any]]:

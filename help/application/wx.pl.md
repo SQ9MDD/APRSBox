@@ -44,7 +44,7 @@ W kolumnach `Raw value` i `Normalized` widać wartość odczytaną ze źródła 
 
 - `Home Assistant` używa adresu API Home Assistant i wymaga `Bearer token`.
 - `Domoticz` używa API Domoticz i obsługuje brak autoryzacji albo `Basic auth`.
-- `Base URL` powinien wskazywać główny adres systemu, na przykład `http://127.0.0.1:8123`.
+- `Base URL` powinien wskazywać główny adres systemu, na przykład `http://homeassistant.local:8123`. Adresy loopback, prywatne/LAN i metadanych chmury są domyślnie blokowane; w razie potrzeby jawnie zezwól na host wewnętrzny przez `APRSBOX_OUTBOUND_ALLOWED_HOSTS` (albo `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`).
 - `Timeout (s)` ogranicza czas oczekiwania na odpowiedź źródła.
 - `Verify TLS certificate` powinno pozostać włączone dla prawidłowych certyfikatów HTTPS.
 - `Enable source` decyduje, czy źródło może być używane w odczytach.

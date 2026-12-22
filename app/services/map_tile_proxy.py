@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from app import get_version
 from app.config import settings
 from app.db import log_event
+from app.services.outbound_url import OutboundUrlError, safe_urlopen as urlopen, validate_http_url_static
 from app.services.map_service import get_map_source, increment_map_source_cache_stats, reset_map_source_cache_stats
 
 MAP_TILE_PROXY_TIMEOUT_SECONDS = 8.0
@@ -77,6 +78,10 @@ def resolve_map_tile(
 
     _validate_tile_coordinates(z=z, x=x, y=y)
     upstream_url = _build_upstream_url(source, z=z, x=x, y=y, requested_subdomain=requested_subdomain)
+    try:
+        validate_http_url_static(upstream_url, label="Map tile URL")
+    except OutboundUrlError as exc:
+        raise MapTileProxyError(status_code=400, message=str(exc)) from exc
     tile_extension = _tile_extension_from_url(upstream_url)
     cache_path = _tile_cache_path(source_id=source_id, z=z, x=x, y=y, tile_extension=tile_extension)
 
@@ -104,6 +109,10 @@ def resolve_map_tile(
 
 
 def _download_tile(upstream_url: str) -> tuple[bytes, str | None]:
+    try:
+        validate_http_url_static(upstream_url, label="Map tile URL")
+    except OutboundUrlError as exc:
+        raise MapTileProxyError(status_code=400, message=str(exc)) from exc
     request = Request(
         upstream_url,
         headers={

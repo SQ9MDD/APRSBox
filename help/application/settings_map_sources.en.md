@@ -21,4 +21,4 @@ This panel manages the tile sources available to APRSBox maps, their order, defa
 - `Enable local cache/proxy` routes tile requests through APRSBox and stores downloaded tiles locally.
 - `Set as default` selects this source when a map has no other saved selection.
 
-Only standard Leaflet raster tile providers are supported here. Verify the provider's usage limits, attribution rules, and permission for proxy caching before enabling it. A useful starting point is the [Switch2OSM provider list](https://switch2osm.org/providers/#Allows-free-usage).
+Only standard Leaflet raster tile providers are supported here. Only `http://` and `https://` templates are accepted; local files and loopback/private/LAN destinations are blocked unless explicitly allowlisted with `APRSBOX_OUTBOUND_ALLOWED_HOSTS` or `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`. Verify the provider's usage limits, attribution rules, and permission for proxy caching before enabling it. A useful starting point is the [Switch2OSM provider list](https://switch2osm.org/providers/#Allows-free-usage).

@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from app.services.outbound_url import safe_urlopen as urlopen
 from app.services.wx_definitions import WX_SELECTOR_KINDS
 
 

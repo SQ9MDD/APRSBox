@@ -14,7 +14,7 @@ import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from app.db import (
     connection_scope,
@@ -29,6 +29,7 @@ from app.db import (
 )
 from app.i18n import get_app_language, get_translator
 from app.services.alarm_groups import is_configured_aprs_alarm_group
+from app.services.outbound_url import OutboundUrlError, safe_urlopen as urlopen, validate_http_url_static
 from app.services.content import get_station_settings, get_visible_station_snapshots
 from app.services.rx_side_effect_dispatcher import (
     RxSideEffectStageCollector,
@@ -1156,10 +1157,12 @@ def _send_json_request(
             response.read()
     except HTTPError as exc:
         return False, f"HTTP {exc.code}"
-    except URLError:
-        return False, "Request failed"
+    except URLError as exc:
+        return False, f"Request failed: {exc.reason}"
     except TimeoutError:
         return False, "Request timed out"
+    except OSError:
+        return False, "Request failed"
     return True, None
 
 
@@ -1301,6 +1304,10 @@ def _validate_http_url(value: str) -> None:
     parsed = urlsplit(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("Webhook URL must use http or https.")
+    try:
+        validate_http_url_static(value, label="Webhook URL")
+    except OutboundUrlError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _mask_secret(value: str) -> str:

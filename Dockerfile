@@ -54,10 +54,18 @@ python -m app.cli init-db
 if python -m app.cli admin-exists >/dev/null 2>&1; then
   echo "[APRSBox] Admin already exists."
 else
-  echo "[APRSBox] Creating default admin."
+  ADMIN_USER="${APRSBOX_ADMIN_USER:-admin}"
+  if [ -n "${APRSBOX_ADMIN_PASSWORD:-}" ]; then
+    ADMIN_PASSWORD="$APRSBOX_ADMIN_PASSWORD"
+  else
+    ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
+    echo "[APRSBox] Generated initial admin password for ${ADMIN_USER}: ${ADMIN_PASSWORD}"
+    echo "[APRSBox] Set APRSBOX_ADMIN_PASSWORD to choose a fixed password."
+  fi
+  echo "[APRSBox] Creating initial admin user."
   python -m app.cli create-admin \
-    --username "${APRSBOX_ADMIN_USER:-admin}" \
-    --password "${APRSBOX_ADMIN_PASSWORD:-aprs}"
+    --username "$ADMIN_USER" \
+    --password "$ADMIN_PASSWORD"
 fi
 
 echo "[APRSBox] Starting core..."
