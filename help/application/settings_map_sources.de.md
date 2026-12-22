@@ -21,4 +21,4 @@ Dieses Panel verwaltet die Kachelquellen der APRSBox-Karten, ihre Reihenfolge, d
 - `Lokalen Cache/Proxy aktivieren` leitet Kachelanfragen über APRSBox und speichert heruntergeladene Kacheln lokal.
 - `Als Standard festlegen` wählt diese Quelle, wenn keine andere Kartenauswahl gespeichert ist.
 
-Hier werden nur übliche Leaflet-Rasterkachelanbieter unterstützt. Prüfen Sie vor der Aktivierung Nutzungsgrenzen, Namensnennung und die Erlaubnis für Proxy-Caching. Ein Ausgangspunkt ist die [Anbieterliste von Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).
+Hier werden nur übliche Leaflet-Rasterkachelanbieter unterstützt. Akzeptiert werden nur `http://`- und `https://`-Vorlagen; lokale Dateien sowie Loopback-/private/LAN-Ziele werden blockiert, sofern sie nicht ausdrücklich über `APRSBOX_OUTBOUND_ALLOWED_HOSTS` oder `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1` freigegeben wurden. Prüfen Sie vor der Aktivierung Nutzungsgrenzen, Namensnennung und die Erlaubnis für Proxy-Caching. Ein Ausgangspunkt ist die [Anbieterliste von Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).

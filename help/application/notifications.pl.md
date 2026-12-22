@@ -13,6 +13,8 @@ Transport określa, dokąd APRSBox wysyła zdarzenie.
 
 Dla webhooka możesz ustawić `Secret header name` i `Secret token`. Jeżeli oba pola są wypełnione, APRSBox doda taki nagłówek HTTP do żądania.
 
+Adresy webhook muszą używać `http://` lub `https://`. Cele loopback, prywatne/LAN i metadanych chmury są blokowane, chyba że jawnie zezwolono na nie przez `APRSBOX_OUTBOUND_ALLOWED_HOSTS` albo `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`.
+
 `Timeout` jest liczony w sekundach. Dozwolony zakres to od `1` do `60`, a domyślna wartość to `5`.
 
 Przy edycji istniejącego transportu puste pole sekretu zostawia dotychczasowy sekret bez zmian.

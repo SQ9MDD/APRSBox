@@ -33,6 +33,7 @@ from app.services.content import (
 )
 from app.services.traffic_source import RF_SOURCE_KIND
 from app.services.map_station_state import read_map_station_state
+from app.services.outbound_url import OutboundUrlError, validate_http_url_template
 
 DEFAULT_STATION_ZOOM = 10
 DETAIL_STATION_ZOOM = 14
@@ -513,6 +514,10 @@ def normalize_map_source_payload(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Map URL template is required.")
     if not _has_required_tile_tokens(url_template):
         raise ValueError("Map URL template must include {z}, {x}, and {y}.")
+    try:
+        validate_http_url_template(url_template, label="Map URL template")
+    except OutboundUrlError as exc:
+        raise ValueError(str(exc)) from exc
 
     min_zoom = _normalize_zoom(payload.get("min_zoom"), default=MAP_SOURCE_MIN_ZOOM_DEFAULT, label="Min zoom")
     max_zoom = _normalize_zoom(payload.get("max_zoom"), default=MAP_SOURCE_MAX_ZOOM_DEFAULT, label="Max zoom")

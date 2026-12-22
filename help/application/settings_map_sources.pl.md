@@ -21,4 +21,4 @@ Ten panel zarządza źródłami kafelków używanymi przez mapy APRSBox, ich kol
 - `Włącz lokalny cache/proxy` kieruje zapytania o kafelki przez APRSBox i zapisuje pobrane kafelki lokalnie.
 - `Ustaw jako domyślne` wybiera to źródło, gdy mapa nie ma innego zapisanego wyboru.
 
-Panel obsługuje tylko standardowe rastrowe źródła kafelków Leaflet. Przed włączeniem sprawdź limity, zasady atrybucji i zgodę na cache/proxy. Punktem startowym może być [lista dostawców Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).
+Panel obsługuje tylko standardowe rastrowe źródła kafelków Leaflet. Akceptowane są wyłącznie szablony `http://` i `https://`; pliki lokalne oraz cele loopback/prywatne/LAN są blokowane, chyba że jawnie zezwolono na nie przez `APRSBOX_OUTBOUND_ALLOWED_HOSTS` albo `APRSBOX_OUTBOUND_ALLOW_PRIVATE=1`. Przed włączeniem sprawdź limity, zasady atrybucji i zgodę na cache/proxy. Punktem startowym może być [lista dostawców Switch2OSM](https://switch2osm.org/providers/#Allows-free-usage).

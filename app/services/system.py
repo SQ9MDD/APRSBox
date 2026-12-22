@@ -10,11 +10,12 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from app import get_version
 from app.config import settings
 from app.db import get_app_setting, set_app_setting
+from app.services.outbound_url import safe_urlopen as urlopen
 
 UPDATE_CHANNEL_SETTING_KEY = "gui_update_branch"
 UPDATE_LOG_FILE_NAME = "application-update.log"

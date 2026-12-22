@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import secrets
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app import __version__
@@ -23,12 +24,82 @@ def _env_flag(name: str, default: bool = False) -> bool:
     return default
 
 
+_WEAK_SECRET_KEYS = frozenset({
+    "change-me-in-production",
+    "changeme",
+    "change-me",
+    "secret",
+    "secret-key",
+    "development",
+    "dev",
+    "aprsbox",
+})
+
+
+def _default_data_dir() -> Path:
+    database_env = os.getenv("APRSBOX_DB_PATH", "").strip()
+    if database_env:
+        return Path(database_env).expanduser().parent
+    if os.getenv("APRSBOX_ENV", "development") == "production":
+        return Path(os.getenv("APRSBOX_INSTALL_ROOT", "/opt/aprsbox")) / "data"
+    return _repo_root() / "data"
+
+
+def validate_secret_key(value: str) -> str:
+    candidate = str(value or "").strip()
+    if not candidate or candidate.lower() in _WEAK_SECRET_KEYS:
+        raise RuntimeError(
+            "APRSBOX_SECRET_KEY must be set to a unique random value; "
+            "the default/weak session secret is not allowed."
+        )
+    if len(candidate) < 32:
+        raise RuntimeError("APRSBOX_SECRET_KEY must be at least 32 characters long.")
+    return candidate
+
+
+def _load_or_create_secret_key() -> str:
+    configured = os.getenv("APRSBOX_SECRET_KEY")
+    if configured is not None and str(configured).strip():
+        return validate_secret_key(str(configured))
+
+    secret_path = _default_data_dir() / ".session_secret"
+    try:
+        existing = secret_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        existing = ""
+    if len(existing) >= 32:
+        return existing
+
+    generated = secrets.token_urlsafe(48)
+    try:
+        secret_path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+        file_descriptor = os.open(secret_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(file_descriptor, (generated + "\n").encode("utf-8"))
+            os.fsync(file_descriptor)
+        finally:
+            os.close(file_descriptor)
+    except FileExistsError:
+        try:
+            raced = secret_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            raced = ""
+        if len(raced) >= 32:
+            return raced
+    except OSError as exc:
+        raise RuntimeError(
+            f"APRSBOX_SECRET_KEY is not set and a session secret could not be persisted at {secret_path}: {exc}. "
+            "Set APRSBOX_SECRET_KEY to a random value of at least 32 characters."
+        ) from exc
+    return generated
+
+
 @dataclass(slots=True)
 class Settings:
     app_name: str = "APRSBox"
     app_version: str = __version__
     app_env: str = os.getenv("APRSBOX_ENV", "development")
-    secret_key: str = os.getenv("APRSBOX_SECRET_KEY", "change-me-in-production")
+    secret_key: str = field(default_factory=_load_or_create_secret_key)
     install_root: Path = Path(os.getenv("APRSBOX_INSTALL_ROOT", "/opt/aprsbox"))
     repo_root: Path = _repo_root()
     gui_update_url: str = os.getenv("APRSBOX_GIT_URL", "https://github.com/SQ9MDD/APRSBox.git")

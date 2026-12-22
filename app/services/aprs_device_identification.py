@@ -9,11 +9,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from app import get_version
 from app.config import settings
 from app.db import get_app_setting, log_event, set_app_setting, utc_now
+from app.services.outbound_url import safe_urlopen as urlopen
 
 
 UPDATE_ATTEMPT_AT_KEY = "aprs_device_identification_last_attempt_at"
