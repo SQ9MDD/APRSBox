@@ -2,6 +2,7 @@
 
 ## 1.12.37.dev - 2026-12-31
 - `Notifications / propagation`: added notifications for interfaces with band assessment, with a threshold from W3 to W5 (default W5). Another notification is possible after at least 30 minutes of continuous W2 assessment.
+- `Map / stations and objects`: the message button uses color to indicate messaging capability and remains available when support is unconfirmed. The object owner from the packet is shown in the popup and details.
 
 ## 1.12.36.dev - 2026-12-31
 - `Band conditions / charts`: the history range selector now also controls the frame cloud. Removed the explanatory text and simplified the legend; lines represent current thresholds and frames are limited by retention.

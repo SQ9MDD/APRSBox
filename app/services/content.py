@@ -2892,6 +2892,7 @@ def get_station_detail(
         "destination": snapshot["destination"],
         "path": snapshot["path"],
         "entity_class": snapshot["entity_class"],
+        "object_owner": _object_owner(snapshot),
         "packet_type": snapshot["frame_type"],
         "packet_type_label": snapshot["frame_type_label"],
         "symbol": snapshot["symbol"],
@@ -3322,6 +3323,14 @@ def _build_station_snapshots_from_rows(
             station_key_index[station_key_folded] = station_key
 
         station = stations[station_key]
+        if packet_group == "object" and not station.get("object_owner"):
+            station["object_owner"] = callsign
+            station["object_owner_at"] = str(row["created_at"] or "")
+        if packet_group == "position" and station.get("position_messaging_capable") is None:
+            info = str(parsed.get("logical_info") or "")
+            if info[:1] in ("!", "=", "/", "@"):
+                station["position_messaging_capable"] = info[0] in ("=", "@")
+                station["position_messaging_at"] = str(row["created_at"] or "")
         _record_station_source_observation(
             station,
             source_kind=row_source_kind,
@@ -3394,6 +3403,13 @@ def _merge_station_snapshots(
 ) -> dict[str, Any]:
     merged = dict(primary)
     latest = secondary if str(secondary.get("last_heard_at") or "") > str(primary.get("last_heard_at") or "") else primary
+    for field, timestamp in (("object_owner", "object_owner_at"),
+                             ("position_messaging_capable", "position_messaging_at")):
+        if secondary.get(field) is not None and (
+            merged.get(field) is None or str(secondary.get(timestamp) or "") > str(merged.get(timestamp) or "")
+        ):
+            merged[field] = secondary[field]
+            merged[timestamp] = secondary.get(timestamp)
     for field in (
         "entity_class",
         "frame_type",
@@ -3511,6 +3527,10 @@ def _new_station_snapshot(
         "raw_text": raw_text,
         "interface_id": interface_id,
         "entity_class": "",
+        "object_owner": None,
+        "object_owner_at": None,
+        "position_messaging_capable": None,
+        "position_messaging_at": None,
         "frame_type": "",
         "frame_type_label": "",
         "symbol": "",
@@ -3831,8 +3851,35 @@ def _distance_km_between_points(
 
 
 def _messaging_capable(snapshot: dict[str, Any]) -> bool | None:
-    if snapshot.get("entity_class") == "object":
+    if snapshot.get("entity_class") in {"object", "item"}:
         return False
+    mic_e = snapshot.get("mic_e")
+    device = snapshot.get("aprs_device")
+    if any(isinstance(source, dict) and source.get("message_capable") is True for source in (mic_e, device)):
+        return True
+    if isinstance(snapshot.get("position_messaging_capable"), bool):
+        return snapshot["position_messaging_capable"]
+    # Older projections may not have stored the position's message flag.
+    parsed = parse_tnc2_frame(str(snapshot.get("raw_text") or "")) or {}
+    if (parsed.get("aprs_data") or {}).get("packet_group") == "position":
+        info = str(parsed.get("logical_info") or "")
+        if info[:1] in ("!", "=", "/", "@"):
+            return info[0] in ("=", "@")
+    if any(isinstance(source, dict) and source.get("message_capable") is False for source in (mic_e, device)):
+        return False
+    return None
+
+
+def _object_owner(snapshot: dict[str, Any]) -> str | None:
+    if snapshot.get("entity_class") != "object":
+        return None
+    if snapshot.get("object_owner"):
+        return str(snapshot["object_owner"])
+    # Existing map projections contain the raw frame even before this field existed.
+    parsed = parse_tnc2_frame(str(snapshot.get("raw_text") or "")) or {}
+    data = parsed.get("aprs_data") or {}
+    if data.get("packet_group") == "object" and str(data.get("entity_name") or "").casefold() == str(snapshot.get("display_callsign") or "").casefold():
+        return str(parsed.get("logical_source_key") or "") or None
     return None
 
 
@@ -3876,6 +3923,9 @@ def _station_detail_fields(snapshot: dict[str, Any], _unit_system: str) -> list[
         fields.append({"label": _t("Base callsign"), "value": str(snapshot["callsign"])})
     if snapshot.get("ssid"):
         fields.append({"label": _t("SSID"), "value": str(snapshot["ssid"])})
+    owner = _object_owner(snapshot)
+    if owner:
+        fields.append({"label": _t("Object owner"), "value": owner})
     if snapshot.get("source"):
         fields.append({"label": _t("Source"), "value": str(snapshot["source"])})
     if snapshot.get("last_heard_date"):

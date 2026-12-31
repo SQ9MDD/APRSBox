@@ -434,6 +434,7 @@
   "Symbol": "Símbolo",
   "Symbol Code": "Código de símbolo",
   "Symbol Table": "Tabla de símbolos",
+  "Object owner": "Propietario del objeto",
   "Source": "Fuente",
   "Target": "Objetivo",
   "This action downloads all GUI files from GitHub, replaces installed files, refreshes Python dependencies, initializes the database schema, and restarts <code>aprsbox-core</code> and <code>aprsbox-web</code>.": "Esta acción descarga todos los archivos GUI de GitHub, reemplaza los archivos instalados, actualiza las dependencias de Python, inicializa el esquema de la base de datos y reinicia <code>aprsbox-core</code> y <code>aprsbox-web</code>.",

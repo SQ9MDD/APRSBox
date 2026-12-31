@@ -22,6 +22,8 @@ from app.services.alert_areas import (
     get_active_alert_area_snapshot,
 )
 from app.services.content import (
+    _messaging_capable,
+    _object_owner,
     build_station_detail_href,
     format_decoded_data_for_display,
     get_aprs_symbol_icon_fallback_path,
@@ -951,6 +953,8 @@ def _build_map_station_detail_rows(
                 if value:
                     station["aprs_device"][field] = translate(value)
         station["status_text"] = snapshot.get("status_text", "")
+        station["messaging_capable"] = _messaging_capable(snapshot)
+        station["object_owner"] = _object_owner(snapshot)
         station["speed"] = _speed_kmh(snapshot["data_raw"])
         station["course"] = _integer_value(snapshot["data_raw"].get("course_deg"))
         station["altitude"] = _altitude_meters(snapshot["data_raw"])

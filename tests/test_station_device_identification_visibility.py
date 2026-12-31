@@ -84,6 +84,22 @@ class StationDeviceIdentificationVisibilityTests(unittest.TestCase):
             assert detail is not None
             self.assertEqual(detail["entity_class"], "object")
             self.assertIsNone(detail["aprs_device"])
+            self.assertEqual(detail["object_owner"], "SP8ABC-9")
+            self.assertIn({"label": "Object owner", "value": "SP8ABC-9"}, detail["fields"])
+
+    def test_existing_object_projection_and_third_party_owner(self) -> None:
+        raw = "IGATE>APRS:}SR5YAM-1>APBOX0,TCPIP*:;SP5KMB   *111111z5209.51N/02049.07Ey439.175MHz"
+        snapshot = {"entity_class": "object", "display_callsign": "SP5KMB", "raw_text": raw}
+        self.assertEqual(content._object_owner(snapshot), "SR5YAM-1")
+        snapshot["display_callsign"] = "OTHER"
+        self.assertIsNone(content._object_owner(snapshot))
+
+    def test_messaging_capability_uses_device_and_position_evidence(self) -> None:
+        self.assertTrue(content._messaging_capable({"aprs_device": {"message_capable": True}}))
+        self.assertFalse(content._messaging_capable({"entity_class": "object", "aprs_device": {"message_capable": True}}))
+        self.assertTrue(content._messaging_capable({"raw_text": "SP8ABC>APRS:=5218.37N/02104.87E>Test"}))
+        self.assertFalse(content._messaging_capable({"raw_text": "SP8ABC>APRS:!5218.37N/02104.87E>Test"}))
+        self.assertIsNone(content._messaging_capable({}))
 
     def test_station_detail_hides_identification_when_lookup_returns_none(self) -> None:
         with temporary_database(), patch(

@@ -1263,7 +1263,8 @@
 .map-station-fields .map-popup-status, .map-station-fields .map-popup-status a { color: #f4d58b; }
 .map-station-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .map-station-actions a { padding: 5px 8px; border: 1px solid #436d91; border-radius: 5px; background: #17344f; color: #e9f3ff; font-size: 11px; text-decoration: none; }
-.map-station-actions a.map-popup-message { border-color: #55a67c; background: #19513b; color: #e5fff0; }
+.map-station-actions a.map-popup-message { border-color: #6b7782; background: #3b4650; color: #eef1f3; }
+.map-station-actions a.map-popup-message.is-capable { border-color: #55a67c; background: #19513b; color: #e5fff0; }
 :root[data-theme="light"] .map-station-popup-container .leaflet-popup-content-wrapper,
 :root[data-theme="light"] .map-station-popup-container .leaflet-popup-tip { border-color: #a9c3d8; background: #f4f8fc; color: #172b3c; }
 :root[data-theme="light"] .map-popup-symbol, :root[data-theme="light"] .map-popup-metric { background: #e4eff7; border-color: #bfd2e0; }
@@ -1272,4 +1273,5 @@
 :root[data-theme="light"] .map-popup-metric-icon, :root[data-theme="light"] .map-station-fields .map-popup-comment, :root[data-theme="light"] .map-station-fields .map-popup-comment a { color: #286b9e; }
 :root[data-theme="light"] .map-station-fields .map-popup-status, :root[data-theme="light"] .map-station-fields .map-popup-status a { color: #755416; }
 :root[data-theme="light"] .map-station-actions a { border-color: #9eb9ce; background: #e4eff7; color: #172b3c; }
-:root[data-theme="light"] .map-station-actions a.map-popup-message { border-color: #77b493; background: #def4e7; color: #215d3a; }
+:root[data-theme="light"] .map-station-actions a.map-popup-message { border-color: #a4adb5; background: #e4e7e9; color: #303941; }
+:root[data-theme="light"] .map-station-actions a.map-popup-message.is-capable { border-color: #77b493; background: #def4e7; color: #215d3a; }

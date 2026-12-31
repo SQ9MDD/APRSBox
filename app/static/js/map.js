@@ -83,6 +83,7 @@
         lastActivity: root.dataset.i18nLastActivity || "Last activity",
         age: root.dataset.i18nAge || "Age",
         source: root.dataset.i18nSource || "Source",
+        objectOwner: root.dataset.i18nObjectOwner || "Object owner",
         path: root.dataset.i18nPath || "Path",
         destination: root.dataset.i18nDestination || "Destination",
         distance: root.dataset.i18nDistance || "Distance",
@@ -2068,6 +2069,7 @@
         add(i18n.classDescription, device.class_description);
         add("OS", device.os);
         add(i18n.source, station.source);
+        add(i18n.objectOwner, station.object_owner);
         add(i18n.destination, station.destination);
         add(i18n.path, station.path);
 
@@ -2120,7 +2122,8 @@
         const messageHref = `${rootPath}/messages?callsign=${encodeURIComponent(callsign)}`;
         const entityLabel = ({stationary: i18n.stationBeacon, mobile: i18n.mobileStation,
             object: i18n.aprsObject, item: i18n.aprsItem})[station.entity_class] || "";
-        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(entityLabel)}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
+        const messageClass = station.messaging_capable === true ? "is-capable" : "is-unknown";
+        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(entityLabel)}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message ${messageClass}" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
     }
 
     function resolveSymbolOverlay(symbolTable) {

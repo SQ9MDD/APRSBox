@@ -58,6 +58,13 @@ class MapStationPopupMetricsTests(unittest.TestCase):
         station["status_text"] = 'On air'
         self.assertIn('<dt>Status</dt><dd class="map-popup-status">On air</dd>', self.render_popup(station))
 
+    def test_message_action_remains_clickable_for_all_capabilities(self) -> None:
+        for capability, css_class in ((True, "is-capable"), (False, "is-unknown"), (None, "is-unknown")):
+            with self.subTest(capability=capability):
+                html = self.render_popup({"callsign": "SQ9MDD", "latitude": 52, "longitude": 21,
+                                          "messaging_capable": capability, "data": []})
+                self.assertIn(f'class="map-popup-message {css_class}" href="/messages?callsign=SQ9MDD"', html)
+
     def test_popup_type_badge_and_actions_use_current_translations(self) -> None:
         for language in get_supported_languages():
             with self.subTest(language=language["code"]):

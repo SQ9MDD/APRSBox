@@ -38,6 +38,22 @@ def temporary_database() -> Path:
 
 
 class MapStationStateTests(unittest.TestCase):
+    def test_map_details_include_object_owner_and_message_capability(self) -> None:
+        with temporary_database():
+            rebuild_map_station_state(force=True)
+            process_normalized_tnc2_rx(
+                "SR5YAM-1>APRS:;SP5KMB   *111111z5209.51N/02049.07EyTest",
+                source="IS", source_kind="aprsis", timestamp="2026-01-01T00:00:00+00:00",
+            )
+            process_normalized_tnc2_rx(
+                "SP8ABC>APRS:=5222.00N/02100.00E>Test",
+                source="RF", source_kind="rf", timestamp="2026-01-01T00:00:00+00:00",
+            )
+            stations = {row["display_callsign"]: row for row in get_map_station_details_payload()["stations"]}
+            self.assertEqual(stations["SP5KMB"]["object_owner"], "SR5YAM-1")
+            self.assertFalse(stations["SP5KMB"]["messaging_capable"])
+            self.assertTrue(stations["SP8ABC"]["messaging_capable"])
+
     def test_rebuild_materializes_existing_history(self) -> None:
         with temporary_database():
             line = "SP8OLD>APRS:!5222.00N/02100.00E>History"
