@@ -21,6 +21,7 @@ ADMIN_USER="${APRSBOX_ADMIN_USER:-}"
 ADMIN_PASSWORD="${APRSBOX_ADMIN_PASSWORD:-}"
 BOOTSTRAP_WORKDIR=""
 STAGING_APP_DIR=""
+CONSOLE_TEMP=""
 PREVIOUS_VENV_DIR=""
 SERVICES_STARTED="0"
 SERVICE_MANAGER="unknown"
@@ -42,6 +43,9 @@ fail() {
 }
 
 cleanup() {
+    if [ -n "$CONSOLE_TEMP" ] && [ -f "$CONSOLE_TEMP" ]; then
+        rm -f "$CONSOLE_TEMP"
+    fi
     if [ -n "$BOOTSTRAP_WORKDIR" ] && [ -d "$BOOTSTRAP_WORKDIR" ]; then
         rm -rf "$BOOTSTRAP_WORKDIR"
     fi
@@ -225,7 +229,10 @@ prepare_directories() {
         "$INSTALL_ROOT/config" \
         "$INSTALL_ROOT/logs" \
         "$INSTALL_ROOT/backups"
-    chown -R "$APP_USER":"$APP_USER" "$INSTALL_ROOT"
+    chown root:root "$INSTALL_ROOT"
+    chmod go-w "$INSTALL_ROOT"
+    chown -R "$APP_USER":"$APP_USER" \
+        "$INSTALL_ROOT/data" "$INSTALL_ROOT/config" "$INSTALL_ROOT/logs" "$INSTALL_ROOT/backups"
     chmod 0750 "$SSL_DIR"
 }
 
@@ -418,6 +425,17 @@ create_admin_user() {
     chown "$APP_USER":"$APP_USER" "$DB_PATH" 2>/dev/null || true
 }
 
+install_console() {
+    # The service account must not be able to replace a root-run executable.
+    chown root:root "$INSTALL_ROOT"
+    chmod go-w "$INSTALL_ROOT"
+    CONSOLE_TEMP="$(mktemp "$INSTALL_ROOT/.aprsboxcli.XXXXXX")"
+    install -m 0755 "$REPO_ROOT/scripts/aprsboxcli.py" "$CONSOLE_TEMP"
+    mv -f "$CONSOLE_TEMP" "$INSTALL_ROOT/aprsboxcli"
+    CONSOLE_TEMP=""
+    log "Installed read-only console: $INSTALL_ROOT/aprsboxcli"
+}
+
 install_service_units() {
     case "$SERVICE_MANAGER" in
         systemd)
@@ -606,6 +624,7 @@ main() {
     initialize_database
     create_admin_user
     activate_staged_installation
+    install_console
     install_privileged_wrappers
     install_privilege_policy
     install_service_units

@@ -17,6 +17,7 @@ JOB_ID="${APRSBOX_JOB_ID:-}"
 WORKDIR="$(mktemp -d)"
 CHECKOUT_DIR="$WORKDIR/repo"
 STAGING_APP_DIR="$INSTALL_ROOT/app.new.$$"
+CONSOLE_TEMP=""
 NEW_VENV_DIR=""
 PREVIOUS_VENV_DIR=""
 PREVIOUS_APP_DIR=""
@@ -130,6 +131,9 @@ ensure_system_prerequisites() {
 }
 
 cleanup() {
+    if [ -n "$CONSOLE_TEMP" ] && [ -f "$CONSOLE_TEMP" ]; then
+        rm -f "$CONSOLE_TEMP"
+    fi
     if [ -d "$WORKDIR" ]; then
         rm -rf "$WORKDIR"
     fi
@@ -289,6 +293,17 @@ prune_database_backups() {
             rm -f "$backup_file" "$backup_file-wal" "$backup_file-shm"
             log "Pruned old database backup: $backup_file"
         done
+}
+
+install_console() {
+    # Install from the private checkout, not the service-writable app directory.
+    chown root:root "$INSTALL_ROOT"
+    chmod go-w "$INSTALL_ROOT"
+    CONSOLE_TEMP="$(mktemp "$INSTALL_ROOT/.aprsboxcli.XXXXXX")"
+    install -m 0755 "$CHECKOUT_DIR/scripts/aprsboxcli.py" "$CONSOLE_TEMP"
+    mv -f "$CONSOLE_TEMP" "$INSTALL_ROOT/aprsboxcli"
+    CONSOLE_TEMP=""
+    log "Installed read-only console: $INSTALL_ROOT/aprsboxcli"
 }
 
 verify_runtime_dependencies() {
@@ -498,6 +513,7 @@ fi
 chown -R "$APP_USER":"$APP_USER" "$APP_DIR" "$VENV_DIR" 2>/dev/null || true
 job_update "running" "Verifying Python runtime dependencies." "" "82" "preparing-dependencies"
 verify_runtime_dependencies
+install_console
 
 case "$SERVICE_MANAGER" in
     systemd)

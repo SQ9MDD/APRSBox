@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.31.dev - 2026-12-31
+- `Consola SSH`: se añadió una consola de texto de solo lectura para root. Muestra el estado de los servicios, mensajes recientes, estaciones y tramas recibidas sin modificar datos. El instalador y el actualizador la instalan como `/opt/aprsbox/aprsboxcli`.
+
 ## 1.12.30.dev - 2026-12-01
 - `Mapa / estaciones`: al pulsar un marcador se abre una ventana de información al estilo de APRSBoxlite con datos de la estación, estado de recepción y acciones para mensajes y detalles. Se mantienen la agrupación y la separación de marcadores superpuestos.
 

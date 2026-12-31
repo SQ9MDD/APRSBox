@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.31.dev - 2026-12-31
+- `SSH-Konsole`: eine einfache schreibgeschützte Textkonsole für root zeigt Dienststatus, letzte Nachrichten, Stationen und empfangene Frames, ohne Daten zu ändern. Installer und Updater installieren sie als `/opt/aprsbox/aprsboxcli`.
+
 ## 1.12.30.dev - 2026-12-01
 - `Karte / Stationen`: Ein Klick auf eine Markierung öffnet ein Informationsfenster im Stil von APRSBoxlite mit Stationsdaten, Empfangsstatus sowie Aktionen für Nachrichten und Details. Gruppierung und Trennung überlappender Markierungen bleiben erhalten.
 

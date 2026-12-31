@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.31.dev - 2026-12-31
+- `SSH console`: added a simple read-only text console for root. It shows service status, recent messages, stations, and received packets without changing data. The installer and updater install it as `/opt/aprsbox/aprsboxcli`.
+
 ## 1.12.30.dev - 2026-12-01
 - `Map / stations`: clicking a marker opens an APRSBoxlite-style information popup with station data, reception status, and message and details actions. Marker clustering and separation of overlapping markers remain available.
 

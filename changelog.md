@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.31.dev - 31.12.2026
+- `Konsola SSH`: dodano prostą konsolę tekstową tylko do odczytu dla roota. Pokazuje status usług, ostatnie wiadomości, stacje i odebrane ramki bez zmieniania danych. Instalator i aktualizator instalują ją jako `/opt/aprsbox/aprsboxcli`.
+
 ## 1.12.30.dev - 01.12.2026
 - `Mapa / stacje`: kliknięcie znacznika otwiera okno informacji wzorowane na APRSBoxlite, z danymi stacji, statusem odbioru oraz przyciskami wiadomości i szczegółów. Zachowano grupowanie i rozdzielanie nakładających się znaczników.
 
