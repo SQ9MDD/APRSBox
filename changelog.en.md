@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.35.dev - 2026-12-31
+- `Band conditions / chart`: replaced per-station points with a time-based cloud of received RF frames. Threshold lines remain visible, historical positions and missing distances are identified, and the expandable station list was removed.
+
 ## 1.12.34.dev - 2026-12-31
 - `Band conditions / charts`: propagation history now defaults to seven days. A new adjacent station-distance chart shows the P90 baseline and far and very-far thresholds, with a station list and separate direct versus other positions.
 

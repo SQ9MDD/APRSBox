@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from app.db import SCHEMA, execute, fetch_one, init_db
 from app.services.band_condition import (
-    _distance_km, _direct_distance_baseline, _evaluate_hour, _save_hourly_evaluation, _score_condition,
+    _distance_km, _direct_distance_baseline, _evaluate_hour, _frame_distance_cloud,
+    _save_hourly_evaluation, _score_condition, get_band_condition_page_data,
     aggregate_band_condition_parsed_bucket, get_band_condition_snapshot,
 )
 from test_band_condition import (
@@ -102,6 +103,65 @@ class BandConditionUpgradeTests(unittest.TestCase):
             self.assertEqual(snapshot['service_data']['station_distribution'], stations)
             self.assertEqual(snapshot['service_data']['hour_start_utc'], hour.isoformat())
             self.assertEqual(snapshot['service_data']['far_threshold_km'], evaluation['far_threshold_km'])
+
+    def test_frame_cloud_uses_each_rf_frame_and_only_prior_positions(self):
+        with temporary_database():
+            interface = insert_interface(band='2m')
+            hour = datetime(2026, 5, 4, 12, tzinfo=timezone.utc)
+            execute("UPDATE station_settings SET latitude='52',longitude='21' WHERE id=1")
+            prior = (hour - timedelta(hours=1)).isoformat()
+            execute("""INSERT INTO band_condition_station_hours
+                (hour_start_utc,interface_id,band,station_key,segment_mask,direct_segment_mask,
+                 fixed_hint,latitude,longitude,distance_km,updated_at)
+                VALUES (?,?,'2m','SP5HIST',7,7,1,52.4,21.4,50,?)""", (prior, interface, prior))
+            stale = (hour - timedelta(hours=25)).isoformat()
+            execute("""INSERT INTO band_condition_station_hours
+                (hour_start_utc,interface_id,band,station_key,segment_mask,direct_segment_mask,
+                 fixed_hint,latitude,longitude,distance_km,updated_at)
+                VALUES (?,?,'2m','SP5OLD',7,7,1,52.4,21.4,50,?)""", (stale, interface, stale))
+            entries = [
+                ('SP5ABC>APRS:!5223.45N/02101.23E>Test', 'rf', 'rx', 1),
+                ('SP5ABC>APRS:>status', 'rf', 'rx', 2),
+                ('SP5ABC>APRS,WIDE1-1*:>status', 'rf', 'rx', 3),
+                ('SP5MISS>APRS:>status', 'rf', 'rx', 4),
+                ('SP5HIST>APRS:>status', 'rf', 'rx', 5),
+                ('not a tnc2 frame', 'rf', 'rx', 6),
+                ('SP5ABC>APRS:!0000.00N/00000.00E>bad', 'rf', 'rx', 7),
+                ('SP5ABC>APRS:}OTHER>APRS:!4000.00N/10000.00E>third', 'rf', 'rx', 8),
+                ('SP5ABC>APRS:;OBJECT   *111111z4000.00N/10000.00E>item', 'rf', 'rx', 9),
+                ('SP5ABC>APRS:>status', 'rf', 'rx', 9),
+                ('SP5OLD>APRS:>status', 'rf', 'rx', 10),
+                ('SP5ABC>APRS:>status', 'aprsis', 'rx', 11),
+                ('SP5ABC>APRS:>status', 'rf', 'tx', 12),
+            ]
+            for line, kind, direction, minute in entries:
+                execute("""INSERT INTO traffic_frames(source,source_kind,interface_id,direction,band,format,line,length,created_at)
+                    VALUES ('RF',?,?,?,'2m','TNC2',?,40,?)""",
+                    (kind,interface,direction,line,(hour+timedelta(minutes=minute)).isoformat()))
+            cloud = _frame_distance_cloud(interface, '2m', hour)
+            self.assertEqual(cloud['frame_count'], 11)
+            self.assertEqual(len(cloud['frames']), 11)
+            self.assertEqual([frame['minute'] for frame in cloud['frames']], list(range(1,10)) + [9, 10])
+            self.assertEqual([frame['station_key'] for frame in cloud['frames'][:3]], ['SP5ABC'] * 3)
+            self.assertEqual([frame['position_source'] for frame in cloud['frames']],
+                             ['frame','history','history','unknown','history','unknown','history','history','history','history','unknown'])
+            self.assertEqual([frame['path'] for frame in cloud['frames']],
+                             ['direct','direct','relayed','direct','direct','unknown','direct','direct','direct','direct','direct'])
+            self.assertEqual(cloud['missing_distance_count'], 3)
+            self.assertEqual(cloud['frames'][0]['distance_km'], cloud['frames'][1]['distance_km'])
+            self.assertEqual(cloud['frames'][0]['distance_km'], cloud['frames'][6]['distance_km'])
+            for index in (7, 8):
+                self.assertEqual(cloud['frames'][index]['station_key'], 'SP5ABC')
+                self.assertEqual(cloud['frames'][index]['distance_km'], cloud['frames'][0]['distance_km'])
+            snapshot = {'interfaces': [{'interface_id': interface, 'band': '2m',
+                'service_data': {'hour_start_utc': hour.isoformat(), 'far_threshold_km': 100}}]}
+            with patch('app.services.band_condition.get_band_condition_snapshot', return_value=snapshot):
+                page = get_band_condition_page_data()
+            self.assertEqual(page['interfaces'][0]['frame_cloud'], cloud)
+            self.assertEqual(page['interfaces'][0]['service_data']['far_threshold_km'], 100)
+            empty = _frame_distance_cloud(interface, '2m', hour + timedelta(hours=1))
+            self.assertEqual(empty['frames'], [])
+            self.assertEqual(empty['frame_count'], 0)
 
     def test_opening_requires_rare_repeated_direct_positions(self):
         with temporary_database():

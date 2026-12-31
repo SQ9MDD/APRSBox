@@ -1695,13 +1695,119 @@ def get_band_condition_snapshot(*, now_utc: datetime | None = None) -> dict[str,
         }
 
 
-def get_band_condition_page_data() -> dict[str, Any]:
-    snapshot = get_band_condition_snapshot()
+def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) -> dict[str, Any]:
+    """One observation per retained RF RX frame, with explicit position provenance.
+
+    Historical coordinates are estimates, not direct-propagation evidence. Only
+    positions known before the frame are used, and third-party/object positions
+    are never attributed to the transmitting station.
+    """
+    hour = _floor_to_hour(hour_start)
+    frames = fetch_all(
+        f"""SELECT id, created_at, line FROM traffic_frames
+            WHERE interface_id = ? AND created_at >= ? AND created_at < ?
+              AND UPPER(COALESCE(direction, '')) = 'RX'
+              AND UPPER(COALESCE(format, '')) = 'TNC2'
+              AND {STATISTICS_TRAFFIC_SQL_PREDICATE}
+            ORDER BY created_at ASC, id ASC""",
+        (int(interface_id), hour.isoformat(), (hour + timedelta(hours=1)).isoformat()),
+    )
+    parsed_frames = []
+    station_keys = set()
+    for row in frames:
+        timestamp = _parse_iso_datetime(row['created_at'])
+        try:
+            parsed = parse_tnc2_frame(str(row['line'] or ''))
+        except (ValueError, TypeError, IndexError, OverflowError):
+            parsed = None
+        key = str((parsed or {}).get('source_key') or '').strip().upper()
+        if key:
+            station_keys.add(key)
+        parsed_frames.append((row, timestamp, parsed, key))
+
+    # Seed only from the preceding 24 hours, never from a later frame/hour.
+    known_positions: dict[str, tuple[float, float, str]] = {}
+    keys = sorted(station_keys)
+    for offset in range(0, len(keys), 800):
+        chunk = keys[offset:offset + 800]
+        placeholders = ', '.join('?' for _ in chunk)
+        positions = fetch_all(
+            f"""SELECT station_key, latitude, longitude, hour_start_utc
+                FROM band_condition_station_hours
+                WHERE interface_id = ? AND band = ? AND hour_start_utc >= ?
+                  AND hour_start_utc < ? AND station_key IN ({placeholders})
+                  AND latitude IS NOT NULL AND longitude IS NOT NULL
+                ORDER BY station_key, hour_start_utc DESC""",
+            (int(interface_id), normalize_band(band), (hour - timedelta(hours=24)).isoformat(),
+             hour.isoformat(), *chunk),
+        )
+        for position in positions:
+            key = str(position['station_key'] or '').strip().upper()
+            lat = _parse_coordinate(position['latitude'])
+            lon = _parse_coordinate(position['longitude'])
+            if key not in known_positions and _valid_position(lat, lon):
+                known_positions[key] = (lat, lon, str(position['hour_start_utc']))
+
+    settings_row = get_station_settings(include_tx_runtime=False)
+    receiver_lat = _parse_coordinate(settings_row.get('latitude'))
+    receiver_lon = _parse_coordinate(settings_row.get('longitude'))
+    points = []
+    skipped_timestamps = 0
+    missing_distance = 0
+    for row, timestamp, parsed, key in parsed_frames:
+        if timestamp is None or not hour <= timestamp < hour + timedelta(hours=1):
+            skipped_timestamps += 1
+            continue
+        aprs_data = dict((parsed or {}).get('aprs_data') or {})
+        group = str(aprs_data.get('packet_group') or '').strip().lower()
+        is_station_position = bool(parsed) and not parsed.get('is_third_party') and group not in {'object', 'item'}
+        lat = _parse_coordinate(aprs_data.get('latitude')) if is_station_position else None
+        lon = _parse_coordinate(aprs_data.get('longitude')) if is_station_position else None
+        position_source = 'unknown'
+        position_at = None
+        if key and _valid_position(lat, lon):
+            position_source = 'frame'
+            position_at = timestamp.isoformat()
+            known_positions[key] = (lat, lon, position_at)
+        elif key and key in known_positions:
+            lat, lon, position_at = known_positions[key]
+            position_source = 'history'
+        else:
+            lat = lon = None
+        distance = _distance_km(receiver_lat, receiver_lon, lat, lon)
+        if distance is None:
+            missing_distance += 1
+            position_source = 'unknown'
+        path = 'unknown' if parsed is None else ('direct' if _path_is_direct(parsed.get('path')) else 'relayed')
+        points.append({
+            'id': int(row['id']), 'time_utc': timestamp.isoformat(),
+            'minute': round((timestamp - hour).total_seconds() / 60.0, 4),
+            'station_key': key, 'distance_km': distance, 'path': path,
+            'position_source': position_source, 'position_at': position_at,
+        })
     return {
-        "summary": snapshot,
-        "interfaces": snapshot["interfaces"],
-        "bands": snapshot["interfaces"],
+        'hour_start_utc': hour.isoformat(), 'frames': points,
+        'frame_count': len(frames), 'missing_distance_count': missing_distance,
+        'skipped_timestamp_count': skipped_timestamps,
     }
+
+
+def get_band_condition_page_data() -> dict[str, Any]:
+    with connection_scope():
+        snapshot = get_band_condition_snapshot()
+        for item in snapshot["interfaces"]:
+            sample_hour = _parse_iso_datetime(item.get("service_data", {}).get("hour_start_utc"))
+            item["frame_cloud"] = _frame_distance_cloud(
+                int(item["interface_id"]), item["band"], sample_hour,
+            ) if sample_hour is not None else {
+                "frames": [], "frame_count": 0, "missing_distance_count": 0,
+                "skipped_timestamp_count": 0,
+            }
+        return {
+            "summary": snapshot,
+            "interfaces": snapshot["interfaces"],
+            "bands": snapshot["interfaces"],
+        }
 
 
 def get_band_condition_history(*, days: int = 365) -> dict[str, Any]:

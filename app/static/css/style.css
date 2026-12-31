@@ -5923,18 +5923,6 @@ select:focus-visible,
     }
 }
 
-.band-condition-station-list {
-    min-width: 0;
-    color: var(--muted);
-    font-size: 0.8rem;
-}
-
-.band-condition-station-list summary { cursor: pointer; }
-.band-condition-station-list-scroll { overflow-x: auto; max-height: 16rem; }
-.band-condition-station-list table { width: 100%; text-align: left; border-collapse: collapse; }
-.band-condition-station-list th,
-.band-condition-station-list td { padding: 0.3rem; border-bottom: 1px solid var(--border); }
-
 .band-condition-distribution-note {
     margin: 0;
     font-size: 0.8rem;
@@ -5967,7 +5955,24 @@ select:focus-visible,
     flex: none;
 }
 
+.band-condition-legend-point.is-relayed { background: #a78bfa; }
 .band-condition-legend-point.is-other { background: #94a3b8; }
+.band-condition-legend-point.is-history { background: transparent; border: 1.5px solid var(--muted); }
+.band-condition-legend-point.is-missing {
+    background: transparent;
+    border-radius: 0;
+    position: relative;
+}
+.band-condition-legend-point.is-missing::before,
+.band-condition-legend-point.is-missing::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    height: 0.7rem;
+    border-left: 1.5px solid var(--muted);
+    transform: translateX(-50%) rotate(45deg);
+}
+.band-condition-legend-point.is-missing::after { transform: translateX(-50%) rotate(-45deg); }
 .band-condition-legend-line {
     width: 1.1rem;
     border-top: 2px dashed #5e9fe8;

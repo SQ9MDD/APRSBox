@@ -109,45 +109,40 @@
                 <section class="band-condition-chart-section band-condition-distribution-section">
                     <div class="band-condition-chart-heading">
                         <div>
-                            <h3>{{ t("Station distance distribution") }}</h3>
-                            <p class="muted">{{ t("Sample hour (UTC)") }}: <span data-distribution-hour="{{ item.interface_id }}">{{ item.service_data.hour_start_utc[:16]|replace("T", " ") }}</span></p>
+                            <h3>{{ t("RF frame distance cloud") }}</h3>
+                            <p class="muted">{{ t("Sample hour (UTC)") }}: {{ item.service_data.hour_start_utc[:16]|replace("T", " ") }}</p>
                         </div>
                         <button type="button" class="button button-secondary band-condition-refresh" data-band-condition-refresh>{{ t("Refresh") }}</button>
                     </div>
-                    <p class="muted band-condition-distribution-note">{{ t("Stations are sorted by distance. The vertical axis uses a logarithmic scale; hover over a point for details.") }}</p>
+                    <p class="muted band-condition-distribution-note">{{ t("One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.") }}</p>
+                    <p class="muted band-condition-distribution-note">{{ t("Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.") }}</p>
                     <div class="band-condition-chart-wrap">
                         <canvas
                             data-distribution-interface="{{ item.interface_id }}"
-                            data-stations="{{ item.service_data.station_distribution|default([], true)|tojson|forceescape }}"
+                            data-frames="{{ item.frame_cloud.frames|default([], true)|tojson|forceescape }}"
+                            data-hour="{{ item.frame_cloud.hour_start_utc|default('', true) }}"
                             data-baseline="{{ item.service_data.normal_p90_distance_km|tojson|forceescape }}"
                             data-far="{{ item.service_data.far_threshold_km|tojson|forceescape }}"
                             data-very-far="{{ item.service_data.very_far_threshold_km|tojson|forceescape }}"
-                            aria-label="{{ t('Station distance distribution') }} {{ item.interface_name }}"
+                            aria-label="{{ t('RF frame distance cloud') }} {{ item.interface_name }}"
                         ></canvas>
-                        <p class="band-condition-chart-empty muted" data-distribution-empty="{{ item.interface_id }}">{{ t("No station positions available for this hour.") }}</p>
+                        <p class="band-condition-chart-empty muted" data-distribution-empty="{{ item.interface_id }}">{{ t("No retained RF frames for this hour.") }}</p>
                     </div>
+                    <p class="muted band-condition-distribution-note">
+                        {{ t("RF frames") }}: {{ item.frame_cloud.frame_count }} ·
+                        {{ t("Without distance") }}: {{ item.frame_cloud.missing_distance_count }}
+                        {% if item.frame_cloud.skipped_timestamp_count %} · {{ t("Invalid timestamp") }}: {{ item.frame_cloud.skipped_timestamp_count }}{% endif %}
+                    </p>
                     <div class="band-condition-distribution-legend" aria-label="{{ t('Chart legend') }}">
-                        <span><i class="band-condition-legend-point is-direct"></i>{{ t("Direct position") }}</span>
-                        <span><i class="band-condition-legend-point is-other"></i>{{ t("Other or historical position") }}</span>
+                        <span><i class="band-condition-legend-point is-direct"></i>{{ t("Direct RF") }}</span>
+                        <span><i class="band-condition-legend-point is-relayed"></i>{{ t("Via digipeater") }}</span>
+                        <span><i class="band-condition-legend-point is-other"></i>{{ t("Unknown path") }}</span>
+                        <span><i class="band-condition-legend-point is-history"></i>{{ t("Earlier position (up to 24 hours)") }}</span>
+                        <span><i class="band-condition-legend-point is-missing"></i>{{ t("Unknown distance") }}</span>
                         <span><i class="band-condition-legend-line is-baseline"></i>{{ t("Baseline P90 reach") }}: <b data-distribution-value="baseline-{{ item.interface_id }}">{{ distance_km(item.service_data.normal_p90_distance_km) }}</b></span>
                         <span><i class="band-condition-legend-line is-far"></i>{{ t("Far station threshold") }}: <b data-distribution-value="far-{{ item.interface_id }}">{{ distance_km(item.service_data.far_threshold_km) }}</b></span>
                         <span><i class="band-condition-legend-line is-very-far"></i>{{ t("Very far station threshold") }}: <b data-distribution-value="very-far-{{ item.interface_id }}">{{ distance_km(item.service_data.very_far_threshold_km) }}</b></span>
                     </div>
-                    {% if item.service_data.station_distribution %}
-                    <details class="band-condition-station-list">
-                        <summary>{{ t("Show station list") }} ({{ item.service_data.station_distribution|length }})</summary>
-                        <div class="band-condition-station-list-scroll">
-                            <table>
-                                <thead><tr><th>{{ t("Station") }}</th><th>{{ t("Distance") }}</th><th>{{ t("Position source") }}</th></tr></thead>
-                                <tbody>
-                                {% for station in item.service_data.station_distribution %}
-                                    <tr><td>{{ station.station_key }}</td><td>{{ distance_km(station.distance_km) }}</td><td>{{ t("Direct position") if station.direct_position else t("Other or historical position") }}{% if station.rare_confirmed %} · {{ t("Rare confirmed station") }}{% endif %}</td></tr>
-                                {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                    </details>
-                    {% endif %}
                 </section>
                 </div>
                 </div>
@@ -390,17 +385,21 @@
             });
         };
         const distanceChartText = Object.freeze({
-            direct: {{ t("Direct position")|tojson }},
-            other: {{ t("Other or historical position")|tojson }},
-            rare: {{ t("Rare confirmed station")|tojson }},
-            xAxis: {{ t("Stations sorted by distance")|tojson }},
+            direct: {{ t("Direct RF")|tojson }},
+            relayed: {{ t("Via digipeater")|tojson }},
+            unknown: {{ t("Unknown path")|tojson }},
+            framePosition: {{ t("Position in frame")|tojson }},
+            historyPosition: {{ t("Earlier position (up to 24 hours)")|tojson }},
+            missingDistance: {{ t("Unknown distance")|tojson }},
+            unknownStation: {{ t("Unknown station")|tojson }},
+            xAxis: {{ t("Reception time (UTC)")|tojson }},
             yAxis: {{ t("Distance (km, logarithmic)")|tojson }},
         });
         const distanceColors = Object.freeze({
-            direct: "#64b779", other: "#94a3b8", baseline: "#5e9fe8", far: "#dfab53", veryFar: "#e8796d",
+            direct: "#64b779", relayed: "#a78bfa", unknown: "#94a3b8",
+            baseline: "#5e9fe8", far: "#dfab53", veryFar: "#e8796d",
         });
         const finiteNumber = (value) => typeof value === "number" && Number.isFinite(value) ? value : null;
-        const distanceCharts = new Map();
         const thresholdLines = {
             id: "bandConditionThresholds",
             beforeDatasetsDraw(chart) {
@@ -425,86 +424,90 @@
                 ctx.restore();
             },
         };
-        const updateDistributionChart = (canvas, payload) => {
+        const renderFrameCloud = (canvas) => {
             const interfaceId = String(canvas.dataset.distributionInterface || "");
-            const source = Array.isArray(payload.station_distribution) ? payload.station_distribution : [];
-            const stations = source.filter((item) => item && typeof item.station_key === "string"
-                && finiteNumber(item.distance_km) !== null && item.distance_km >= 0)
-                .slice().sort((a, b) => a.distance_km - b.distance_km || a.station_key.localeCompare(b.station_key));
+            const source = JSON.parse(canvas.dataset.frames || "[]");
+            const frames = Array.isArray(source) ? source.filter((frame) => frame
+                && finiteNumber(frame.minute) !== null && frame.minute >= 0 && frame.minute < 60) : [];
             const thresholds = {
-                baseline: finiteNumber(payload.normal_p90_distance_km),
-                far: finiteNumber(payload.far_threshold_km),
-                veryFar: finiteNumber(payload.very_far_threshold_km),
+                baseline: finiteNumber(JSON.parse(canvas.dataset.baseline || "null")),
+                far: finiteNumber(JSON.parse(canvas.dataset.far || "null")),
+                veryFar: finiteNumber(JSON.parse(canvas.dataset.veryFar || "null")),
             };
-            const values = stations.map((station) => station.distance_km)
-                .concat(Object.values(thresholds).filter((value) => value !== null && value >= 0));
-            const axisMax = Math.max(1, ...values) * 1.15;
-            const points = stations.map((station, index) => ({
-                x: index, y: Math.max(0.1, station.distance_km), station,
+            const hourMs = Date.parse(String(canvas.dataset.hour || ""));
+            const values = frames.map((frame) => finiteNumber(frame.distance_km))
+                .concat(Object.values(thresholds)).filter((value) => value !== null && value >= 0);
+            const axisMax = values.reduce((maximum, value) => Math.max(maximum, value), 1) * 1.15;
+            const points = frames.map((frame) => ({
+                x: frame.minute,
+                // A cross on the lower edge represents missing distance, not a measurement.
+                y: finiteNumber(frame.distance_km) === null ? 0.06 : Math.max(0.1, frame.distance_km),
+                frame,
             }));
-            let chart = distanceCharts.get(interfaceId);
-            if (!chart) {
-                chart = new window.Chart(canvas.getContext("2d"), {
-                    type: "scatter",
-                    data: { datasets: [
-                        { label: distanceChartText.other, data: [], backgroundColor: distanceColors.other, pointRadius: 3, pointHoverRadius: 6 },
-                        { label: distanceChartText.direct, data: [], backgroundColor: distanceColors.direct, pointRadius: 4, pointHoverRadius: 7 },
-                    ] },
-                    plugins: [thresholdLines],
-                    options: {
-                        responsive: true, maintainAspectRatio: false, animation: false,
-                        interaction: { mode: "nearest", intersect: true },
-                        scales: {
-                            x: { type: "linear", min: -0.5, max: 1,
-                                title: { display: true, text: distanceChartText.xAxis, color: mutedColor },
-                                ticks: { display: false }, grid: { color: borderColor } },
-                            y: { type: "logarithmic", min: 0.1, max: 1,
-                                title: { display: true, text: distanceChartText.yAxis, color: mutedColor },
-                                ticks: { color: mutedColor, maxTicksLimit: 7 }, grid: { color: borderColor } },
-                        },
-                        plugins: {
-                            legend: { display: false },
-                            tooltip: { callbacks: {
-                                title: (items) => items[0]?.raw?.station?.station_key || "",
-                                label: (context) => {
-                                    const station = context.raw?.station;
-                                    const distance = finiteNumber(station?.distance_km);
-                                    const base = `${context.dataset.label}: ${distance === null ? "—" : `${distance.toFixed(1)} km`}`;
-                                    return station?.rare_confirmed ? `${base} · ${distanceChartText.rare}` : base;
-                                },
-                            } },
-                        },
+            const createDataset = (path, label, color) => ({
+                label,
+                data: points.filter((point) => point.frame.path === path),
+                pointRadius: (context) => context.raw?.frame?.position_source === "unknown" ? 3.5 : 2.8,
+                pointHoverRadius: 6,
+                pointStyle: (context) => context.raw?.frame?.position_source === "unknown" ? "crossRot" : "circle",
+                pointBackgroundColor: (context) => context.raw?.frame?.position_source === "history" ? "transparent" : `${color}aa`,
+                pointBorderColor: color,
+                pointBorderWidth: 1.5,
+            });
+            const chart = new window.Chart(canvas.getContext("2d"), {
+                type: "scatter",
+                data: { datasets: [
+                    createDataset("direct", distanceChartText.direct, distanceColors.direct),
+                    createDataset("relayed", distanceChartText.relayed, distanceColors.relayed),
+                    createDataset("unknown", distanceChartText.unknown, distanceColors.unknown),
+                ] },
+                plugins: [thresholdLines],
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    interaction: { mode: "nearest", intersect: true },
+                    scales: {
+                        x: { type: "linear", min: 0, max: 60,
+                            title: { display: true, text: distanceChartText.xAxis, color: mutedColor },
+                            ticks: { color: mutedColor, stepSize: 15, maxRotation: 0,
+                                callback(value) {
+                                    if (!Number.isFinite(hourMs)) return `${value} min`;
+                                    return new Date(hourMs + Number(value) * 60000).toISOString().slice(11, 16);
+                                } }, grid: { color: borderColor } },
+                        y: { type: "logarithmic", min: 0.05, max: axisMax,
+                            title: { display: true, text: distanceChartText.yAxis, color: mutedColor },
+                            ticks: { color: mutedColor, maxTicksLimit: 7,
+                                callback(value) { return Number(value) < 0.1 ? "?" : value; } },
+                            grid: { color: borderColor } },
                     },
-                });
-                distanceCharts.set(interfaceId, chart);
-            }
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { callbacks: {
+                            title: (items) => {
+                                const frame = items[0]?.raw?.frame;
+                                const station = frame?.station_key || distanceChartText.unknownStation;
+                                return `${station} · ${String(frame?.time_utc || "").slice(11, 19)} UTC`;
+                            },
+                            label: (context) => {
+                                const frame = context.raw?.frame;
+                                const distance = finiteNumber(frame?.distance_km);
+                                const position = distance === null ? distanceChartText.missingDistance
+                                    : frame.position_source === "frame" ? distanceChartText.framePosition : distanceChartText.historyPosition;
+                                return `${context.dataset.label} · ${position}: ${distance === null ? "—" : `${distance.toFixed(1)} km`}`;
+                            },
+                        } },
+                    },
+                },
+            });
             chart.$thresholds = thresholds;
-            chart.data.datasets[0].data = points.filter((point) => !point.station.direct_position);
-            chart.data.datasets[1].data = points.filter((point) => point.station.direct_position);
-            chart.options.scales.x.max = Math.max(0.5, stations.length - 0.5);
-            chart.options.scales.y.max = axisMax;
             chart.update("none");
             const emptyNode = document.querySelector(`[data-distribution-empty="${interfaceId}"]`);
-            if (emptyNode instanceof HTMLElement) emptyNode.hidden = stations.length > 0;
-            const hourNode = document.querySelector(`[data-distribution-hour="${interfaceId}"]`);
-            if (hourNode instanceof HTMLElement && payload.hour_start_utc) {
-                hourNode.textContent = String(payload.hour_start_utc).slice(0, 16).replace("T", " ");
-            }
-            for (const [key, value] of [["baseline", thresholds.baseline], ["far", thresholds.far], ["very-far", thresholds.veryFar]]) {
-                const node = document.querySelector(`[data-distribution-value="${key}-${interfaceId}"]`);
-                if (node instanceof HTMLElement) node.textContent = value === null ? "—" : `${value.toFixed(1)} km`;
-            }
+            if (emptyNode instanceof HTMLElement) emptyNode.hidden = frames.length > 0;
         };
         for (const canvas of document.querySelectorAll("canvas[data-distribution-interface]")) {
             try {
-                updateDistributionChart(canvas, {
-                    station_distribution: JSON.parse(canvas.dataset.stations || "[]"),
-                    normal_p90_distance_km: JSON.parse(canvas.dataset.baseline || "null"),
-                    far_threshold_km: JSON.parse(canvas.dataset.far || "null"),
-                    very_far_threshold_km: JSON.parse(canvas.dataset.veryFar || "null"),
-                });
+                renderFrameCloud(canvas);
             } catch (error) {
-                console.error("Could not render station distribution.", error);
+                console.error("Could not render RF frame cloud.", error);
             }
         }
         for (const button of document.querySelectorAll("[data-band-condition-refresh]")) {

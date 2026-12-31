@@ -33,14 +33,21 @@ openings or stations that transmit positions infrequently.
 
 ## Charts
 
-The history chart opens at seven days. The distance chart displays the same
-hour as the assessment, with one point per fixed station with a usable
-position. It distinguishes positions received directly during the hour from
-other or historical positions. Horizontal lines show the smoothed P90 baseline
-and the far and very-far thresholds used by the assessment. The distance axis
-is logarithmic to keep near and distant stations visible; zero is drawn at
-0.1 km. The station list contains the actual distances and is accessible without
-hovering. Refreshing the page updates the assessment and both charts together.
+The history chart opens at seven days. The distance chart shows the same hour
+as the assessment, with one point for each retained RF RX TNC2 frame and the
+actual reception time on the horizontal axis. A frame's own valid station
+position is preferred. Otherwise the most recent known position from earlier
+frames or the preceding 24 hours is used and marked as an estimate. Frames
+without a usable distance remain visible as crosses at the bottom, not as a
+measured distance. Third-party and object positions are not attributed to the
+transmitting station. Points show observed traffic, not necessarily qualifying
+propagation evidence for the W score.
+
+Horizontal lines show the smoothed P90 baseline and the far and very-far
+thresholds. The distance axis is logarithmic; a measured zero is drawn at
+0.1 km. Raw traffic follows the configured retention period, so older or
+partially retained hours can contain fewer points than the original traffic.
+Refreshing the page updates the assessment and both charts together.
 
 ## Existing installations
 

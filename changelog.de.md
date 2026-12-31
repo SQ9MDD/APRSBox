@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.35.dev - 2026-12-31
+- `Bandbedingungen / Diagramm`: Stationspunkte wurden durch eine zeitliche Punktwolke empfangener RF-Frames ersetzt. Schwellenlinien bleiben sichtbar, historische Positionen und fehlende Entfernungen werden markiert, und die aufklappbare Stationsliste wurde entfernt.
+
 ## 1.12.34.dev - 2026-12-31
 - `Bandbedingungen / Diagramme`: Die Ausbreitungshistorie zeigt standardmäßig sieben Tage. Ein neues Diagramm daneben zeigt Stationsentfernungen, P90-Basis sowie Schwellen für entfernt und sehr entfernt; eine Stationsliste unterscheidet direkte von anderen Positionen.
 

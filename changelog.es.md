@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.35.dev - 2026-12-31
+- `Condiciones de banda / gráfico`: los puntos por estación se sustituyeron por una nube temporal de tramas RF recibidas. Se conservan las líneas de umbral, se identifican posiciones históricas y distancias desconocidas, y se eliminó la lista desplegable.
+
 ## 1.12.34.dev - 2026-12-31
 - `Condiciones de banda / gráficos`: el historial de propagación muestra siete días por defecto. Un nuevo gráfico muestra la distribución de distancias, la referencia P90 y los umbrales de distancia, con una lista de estaciones que distingue posiciones directas de las demás.
 
