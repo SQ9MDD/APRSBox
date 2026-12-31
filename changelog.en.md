@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.12.31.dev - 2026-12-31
+- `SSH console`: added a simple read-only text console for root. It shows service status, recent messages, stations, and received packets without changing data. The installer and updater install it as `/opt/aprsbox/aprsboxcli`.
+
+## 1.12.30.dev - 2026-12-01
+- `Map / stations`: clicking a marker opens an APRSBoxlite-style information popup with station data, reception status, and message and details actions. Marker clustering and separation of overlapping markers remain available.
+
+## 1.12.29.dev - 2026-10-17
+- `Web / IPv6`: the HTTP and HTTPS web interface listens on IPv4 and IPv6 when IPv6 is available; otherwise it continues to use IPv4. This applies to systemd/OpenRC installations and the Docker container.
+- `HTTPS / redirect`: the port 80 service accepts IPv4 and IPv6 connections and correctly preserves bracketed IPv6 addresses in the `Location` header.
+
+## 1.12.28.dev - 2026-10-15
+- `Notifications / Telegram`: added a `Use IPv4 only` checkbox for each transport. Disabled by default; when enabled, tests and notifications use IPv4 to avoid timeouts caused by broken HTTPS connectivity over IPv6. TLS certificate verification remains enabled.
+- `Notifications / diagnostics`: connection errors now include the DNS/TLS reason or timeout instead of just `Request failed`; URLs and bot tokens are redacted from error details.
+- `Configuration`: the IPv4 setting is stored in the database and configuration backups; existing database migrations and older backup imports retain the default protocol selection.
+
+## 1.12.27.dev - 2026-10-11
+- `APRS-IS / reconnect`: the client resumes after an unexpected runtime error, and a login write timeout prevents stalled sockets from blocking retries.
+
+## 1.12.26.dev - 2026-09-16
+- `Stations / last activity`: relative activity time now uses the active GUI language, including after automatic table refresh; the English interface now shows values such as `Just now` and `12 minutes ago` instead of Polish text.
+
+## 1.12.25.dev - 2026-09-15
+- `Packet Routing / APRS-IS → RF`: saving, enabling, deleting, or reordering a flow now immediately reloads the routing snapshot in the separate `aprsbox-core` process. Callsign and radius changes take effect without a service restart instead of continuing to use stale empty configuration.
+
+## 1.12.24.dev - 2026-09-14
+- `Band conditions`: the baseline includes all previous hours, while W4–W5 require confirmed direct reception so single frames and digipeated traffic no longer inflate the assessment.
+
+## 1.12.23.dev - 2026-09-06
+- `Objects`: added a compact list with collapsible folders, quick enable/disable actions, and an autocomplete group field.
+- `Bulletins`: added matching folders and a separate `Folder` field; the protocol-level `APRS Group` retains its existing meaning.
+
+## 1.12.21.dev - 2026-09-05
+- `Dashboard / estimated APRS RF channel load`: added a separate channel-load chart based on estimated AX.25 airtime per RF interface. It uses the same time range, buckets, and zoom as activity charts, shows diagnostic `normal` (<20%), `busy` (20–<40%), and `congested` (≥40%) states, and clearly identifies the result as an estimate from decoded APRS traffic rather than physical DCD/channel utilization.
+- `Interfaces / RF bitrate`: KISS serial and TCP interfaces use the fixed default RF modem bitrate of `1200 bit/s`, independent of UART baud rate. Airtime uses raw AX.25 length where available, includes FCS, flags, and a deterministic HDLC bit-stuffing approximation, while excluding KISS framing and unknown TX delay/preamble. The bitrate is intentionally not exposed in the interface form; incomplete history is shown as unavailable data rather than a false zero.
+- `Statistics / performance`: airtime is calculated only by the existing closed-bucket aggregator; RX, DigiFlow, RF TX, and APRS-IS dispatch paths remain unchanged. Historical traffic is not backfilled automatically.
+
+## 1.12.20.dev - 2026-09-04
+- `Map / station labels`: at zoom `10` and below, the map hides callsigns beside station markers while retaining APRS icons and hover details. The threshold is a global setting, editable through a compact Global Settings field; the default is `10`.
+- `Map / station tracks`: simultaneously visible tracks now receive distinct, high-contrast colors from a palette that avoids the dominant road, water, and vegetation colors of common map tiles. A track keeps its color while it is refreshed.
+
+## 1.12.19.dev - 2026-09-04
+- `Dashboard / installation health`: the APRSBox Performance tile now assesses the running installation rather than only recent DIGI transmissions. It works while radio interfaces are idle, using a five-minute P95 APRSBox response time, current queue pressure, and recent overflows or dropped frames. Thresholds are tuned for small hosts: 46 ms scores 4/5, while 132–191 ms scores 3/5.
+- `Installer and updater`: `uvloop` and `httptools` are optional accelerators installed from prebuilt wheels only. A missing compatible wheel no longer blocks an installation or update; Uvicorn then uses standard `asyncio` and `h11` without compiling from source. When core system tools are missing, the updater installs them with `apt-get update` plus `apt-get install`, or `apk add`, without performing a whole-system upgrade.
+
+## 1.12.17.dev - 2026-09-02
+- `Packet Routing / RF TX / performance`: the DIGI RF worker now uses the existing modem-configuration snapshot instead of reading SQLite for every frame. After a successful send, traffic history is persisted asynchronously outside the critical TX path while retaining controlled-shutdown persistence and error handling. The DigiFlow frame-enqueue message is now `DEBUG`, and maintenance runs every 5 minutes rather than every 30 seconds, reducing SQLite contention on lower-powered CPUs.
+
 ## 1.12.15.dev - 2026-09-01
 - `Stable release`: the RX, DigiFlow, and radar performance changes from the current development cycle have been promoted to the stable channel.
 - `RX / performance`: heavy persistence and projection work was detached from the realtime DigiFlow path and moved to a bounded, ordered side-effect queue with controlled shutdown and metrics for latency, overflow, and individual processing stages.

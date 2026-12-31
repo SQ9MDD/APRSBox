@@ -33,6 +33,7 @@
             data-marker-spiderfy-enabled="{{ 'true' if map_config.marker_spiderfy_enabled else 'false' }}"
             data-marker-spiderfy-zoom-levels-before-max="{{ map_config.marker_spiderfy_zoom_levels_before_max }}"
             data-marker-spiderfy-nearby-distance-px="{{ map_config.marker_spiderfy_nearby_distance_px }}"
+            data-station-label-hide-at-zoom="{{ map_config.station_label_hide_at_zoom }}"
             data-static-root="{{ request.scope.root_path }}/static/"
             data-root-path="{{ request.scope.root_path }}"
             data-i18n-aprs-client="{{ t('APRS client') }}"
@@ -47,6 +48,21 @@
             data-i18n-altitude="{{ t('Altitude') }}"
             data-i18n-packet-type="{{ t('Packet type') }}"
             data-i18n-comment="{{ t('Comment') }}"
+            data-i18n-position="{{ t('Position') }}"
+            data-i18n-status="{{ t('Status') }}"
+            data-i18n-send-message="{{ t('Send message') }}"
+            data-i18n-view-details="{{ t('View details') }}"
+            data-i18n-vendor="{{ t('Vendor') }}"
+            data-i18n-model="{{ t('Model') }}"
+            data-i18n-class="{{ t('Class') }}"
+            data-i18n-class-description="{{ t('Class description') }}"
+            data-i18n-station-beacon="{{ t('Station beacon') }}"
+            data-i18n-mobile-station="{{ t('Mobile station') }}"
+            data-i18n-aprs-object="{{ t('APRS object') }}"
+            data-i18n-aprs-item="{{ t('APRS item') }}"
+            data-i18n-rf-direct="{{ t('RF direct') }}"
+            data-i18n-rf-via-digi="{{ t('RF via digi') }}"
+            data-i18n-aprsis-only="{{ t('APRS-IS only') }}"
             data-i18n-reset-view="{{ t('Reset view') }}"
             data-i18n-callsign="{{ t('Callsign') }}"
             data-i18n-latest-packet="{{ t('Latest packet') }}"
@@ -223,5 +239,5 @@
 {% endif %}
 <script src="{{ request.scope.root_path }}/static/js/map-latest-overlay.js?v={{ app_version }}-live-frame-1"></script>
 <script src="{{ request.scope.root_path }}/static/js/map-scroller-overlay.js?v={{ app_version }}-live-frame-1"></script>
-<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-marker-spiderfy-hover-1"></script>
+<script src="{{ request.scope.root_path }}/static/js/map.js?v={{ app_version }}-station-popup-i18n-1"></script>
 {% endblock %}

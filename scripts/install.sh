@@ -21,6 +21,7 @@ ADMIN_USER="${APRSBOX_ADMIN_USER:-}"
 ADMIN_PASSWORD="${APRSBOX_ADMIN_PASSWORD:-}"
 BOOTSTRAP_WORKDIR=""
 STAGING_APP_DIR=""
+CONSOLE_TEMP=""
 PREVIOUS_VENV_DIR=""
 SERVICES_STARTED="0"
 SERVICE_MANAGER="unknown"
@@ -42,6 +43,9 @@ fail() {
 }
 
 cleanup() {
+    if [ -n "$CONSOLE_TEMP" ] && [ -f "$CONSOLE_TEMP" ]; then
+        rm -f "$CONSOLE_TEMP"
+    fi
     if [ -n "$BOOTSTRAP_WORKDIR" ] && [ -d "$BOOTSTRAP_WORKDIR" ]; then
         rm -rf "$BOOTSTRAP_WORKDIR"
     fi
@@ -225,7 +229,10 @@ prepare_directories() {
         "$INSTALL_ROOT/config" \
         "$INSTALL_ROOT/logs" \
         "$INSTALL_ROOT/backups"
-    chown -R "$APP_USER":"$APP_USER" "$INSTALL_ROOT"
+    chown root:root "$INSTALL_ROOT"
+    chmod go-w "$INSTALL_ROOT"
+    chown -R "$APP_USER":"$APP_USER" \
+        "$INSTALL_ROOT/data" "$INSTALL_ROOT/config" "$INSTALL_ROOT/logs" "$INSTALL_ROOT/backups"
     chmod 0750 "$SSL_DIR"
 }
 
@@ -323,6 +330,9 @@ sync_application_files() {
     else
         cp -R "$REPO_ROOT/app" "$STAGING_APP_DIR/"
         cp "$REPO_ROOT/requirements.txt" "$STAGING_APP_DIR/"
+        if [ -f "$REPO_ROOT/requirements-accelerators.txt" ]; then
+            cp "$REPO_ROOT/requirements-accelerators.txt" "$STAGING_APP_DIR/"
+        fi
         cp -R "$REPO_ROOT/scripts" "$STAGING_APP_DIR/"
         cp -R "$REPO_ROOT/deploy" "$STAGING_APP_DIR/"
         cp "$REPO_ROOT/README.md" "$STAGING_APP_DIR/"
@@ -344,6 +354,19 @@ setup_venv() {
     python3 -m venv "$VENV_DIR"
     "$VENV_DIR/bin/pip" install --upgrade pip setuptools wheel
     "$VENV_DIR/bin/pip" install -r "$STAGING_APP_DIR/requirements.txt"
+}
+
+install_optional_accelerators() {
+    accelerator_requirements="$STAGING_APP_DIR/requirements-accelerators.txt"
+    if [ ! -f "$accelerator_requirements" ]; then
+        return
+    fi
+    log "Installing optional Uvicorn accelerators from prebuilt wheels when available."
+    if "$VENV_DIR/bin/pip" install --only-binary=:all: -r "$accelerator_requirements"; then
+        log "Optional Uvicorn accelerators are enabled."
+    else
+        log "WARNING: No compatible prebuilt uvloop/httptools wheel is available; using standard asyncio and h11."
+    fi
 }
 
 verify_python_runtime() {
@@ -400,6 +423,17 @@ create_admin_user() {
         APRSBOX_DB_PATH="$DB_PATH" \
         "$VENV_DIR/bin/python" -m app.cli create-admin --username "$ADMIN_USER" --password "$ADMIN_PASSWORD"
     chown "$APP_USER":"$APP_USER" "$DB_PATH" 2>/dev/null || true
+}
+
+install_console() {
+    # The service account must not be able to replace a root-run executable.
+    chown root:root "$INSTALL_ROOT"
+    chmod go-w "$INSTALL_ROOT"
+    CONSOLE_TEMP="$(mktemp "$INSTALL_ROOT/.aprsboxcli.XXXXXX")"
+    install -m 0755 "$REPO_ROOT/scripts/aprsboxcli.py" "$CONSOLE_TEMP"
+    mv -f "$CONSOLE_TEMP" "$INSTALL_ROOT/aprsboxcli"
+    CONSOLE_TEMP=""
+    log "Installed read-only console: $INSTALL_ROOT/aprsboxcli"
 }
 
 install_service_units() {
@@ -583,12 +617,14 @@ main() {
     prepare_staging_installation
     sync_application_files
     setup_venv
+    install_optional_accelerators
     verify_python_runtime
     stop_services
     backup_database
     initialize_database
     create_admin_user
     activate_staged_installation
+    install_console
     install_privileged_wrappers
     install_privilege_policy
     install_service_units

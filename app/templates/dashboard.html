@@ -207,6 +207,23 @@
                 <strong class="dashboard-v2-kpi-value">{{ kpi.interfaces }}</strong>
             </span>
         </article>
+        {% if current_user.role == "admin" %}
+        <article
+            class="dashboard-v2-kpi-tile dashboard-v2-kpi-tile-violet"
+            id="dashboard-performance"
+            title="{{ t('APRSBox performance assessment for the running installation. Uses scheduler delay and queue pressure, so inactive radio interfaces do not prevent an assessment.') }}"
+        >
+            <span class="dashboard-v2-kpi-icon" aria-hidden="true">
+                <img src="{{ request.scope.root_path }}/static/icons/speedometer.svg" alt="">
+            </span>
+            <span class="dashboard-v2-kpi-copy" aria-live="polite">
+                <span class="dashboard-v2-kpi-label">{{ t("APRSBox Performance") }}</span>
+                <strong class="dashboard-v2-kpi-value dashboard-v2-performance-score" id="dashboard-performance-score">—</strong>
+                <span class="dashboard-v2-kpi-meta" id="dashboard-performance-label">{{ t("Starting measurement") }}…</span>
+                <span class="dashboard-v2-kpi-meta" id="dashboard-performance-headroom"></span>
+            </span>
+        </article>
+        {% endif %}
     </section>
 
     <section class="dashboard-v2-middle-grid">
@@ -221,19 +238,29 @@
                             <h2>{{ t("Activity Charts") }}</h2>
                         </div>
                     </div>
-                    <div class="dashboard-activity-controls">
-                        <label class="dashboard-activity-range-label" for="dashboard-activity-range">{{ t("Range") }}</label>
-                        <select id="dashboard-activity-range" name="dashboard_activity_range">
-                            <option value="1h">1h</option>
-                            <option value="3h">3h</option>
-                            <option value="6h">6h</option>
-                            <option value="12h">12h</option>
-                            <option value="24h" selected>24h</option>
-                            <option value="7d">7d</option>
-                            <option value="30d">30d</option>
-                            <option value="365d">365d</option>
-                        </select>
-                        <span class="muted small dashboard-activity-zoom-hint">{{ t("Drag to zoom, double click to reset.") }}</span>
+                    <div class="dashboard-activity-panel-actions">
+                        <div class="dashboard-activity-controls">
+                            <label class="dashboard-activity-range-label" for="dashboard-activity-range">{{ t("Range") }}</label>
+                            <select id="dashboard-activity-range" name="dashboard_activity_range">
+                                <option value="1h">1h</option>
+                                <option value="3h">3h</option>
+                                <option value="6h">6h</option>
+                                <option value="12h">12h</option>
+                                <option value="24h" selected>24h</option>
+                                <option value="7d">7d</option>
+                                <option value="30d">30d</option>
+                                <option value="365d">365d</option>
+                            </select>
+                        </div>
+                        <button
+                            class="help-icon-button"
+                            type="button"
+                            data-help-page="application/dashboard_rf_channel_load"
+                            title="{{ t('Help') }}"
+                            aria-label="{{ t('Help') }} — {{ t('Activity Charts') }}"
+                        >
+                            <img src="{{ request.scope.root_path }}/static/icons/help-circle-outline.svg" alt="">
+                        </button>
                     </div>
                 </div>
                 <div class="dashboard-v2-chart-header">
@@ -244,6 +271,16 @@
                 {% if has_activity_chart %}
                 <div class="dashboard-activity-canvas">
                     <canvas id="dashboard-direction-activity-chart"></canvas>
+                </div>
+                <div class="dashboard-rf-load-block">
+                <div class="dashboard-v2-chart-header">
+                    <h3>{{ t("RF channel load") }}</h3>
+                    <label for="dashboard-rf-interface">{{ t("Interface") }}</label>
+                    <select id="dashboard-rf-interface"></select>
+                </div>
+                <div class="dashboard-activity-canvas dashboard-rf-load-canvas">
+                    <canvas id="dashboard-rf-load-chart"></canvas>
+                </div>
                 </div>
                 <div class="dashboard-activity-totals dashboard-v2-activity-totals">
                     <span><small>{{ t("All frames") }}</small><strong id="dashboard-total-frames">{{ dashboard_home.activity_chart.totals.total }}</strong></span>
@@ -352,6 +389,19 @@
         const mainCanvas = document.getElementById("dashboard-main-activity-chart");
         const directionCanvas = document.getElementById("dashboard-direction-activity-chart");
         const rangeSelect = document.getElementById("dashboard-activity-range");
+        const rfCanvas = document.getElementById("dashboard-rf-load-chart");
+        const rfInterfaceSelect = document.getElementById("dashboard-rf-interface");
+        const rfLabels = {
+            load: {{ t("Estimated APRS RF channel load")|tojson }},
+            airtime: {{ t("Estimated RF airtime")|tojson }},
+            window: {{ t("Window")|tojson }},
+            frames: {{ t("Frames")|tojson }},
+            normal: {{ t("Normal")|tojson }},
+            busy: {{ t("Busy")|tojson }},
+            congested: {{ t("Congested")|tojson }},
+            seconds: {{ t("s")|tojson }},
+            minutes: {{ t("min")|tojson }},
+        };
         const mainWindowNode = document.getElementById("dashboard-main-activity-window");
         const stepNode = document.getElementById("dashboard-direction-activity-step");
         const totalFramesNode = document.getElementById("dashboard-total-frames");
@@ -530,6 +580,7 @@
                 outputBucketMinutes: Number(rawPayload?.output_bucket_minutes || 5),
                 points: Number(rawPayload?.points || labels.length || 0),
                 labels,
+                rfChannelLoad: rawPayload?.rf_channel_load || {},
                 series: {
                     total: totalSeries,
                     mobile: mobileSeries,
@@ -555,6 +606,7 @@
 
         let mainChart = null;
         let directionChart = null;
+        let rfChart = null;
         let zoomBounds = null;
         let lastRenderedPayload = null;
         let activeRange = readStoredRange();
@@ -621,7 +673,7 @@
         };
 
         const applyZoomBoundsToCharts = () => {
-            const charts = [mainChart, directionChart];
+            const charts = [mainChart, directionChart, rfChart];
             for (const chart of charts) {
                 if (!chart) {
                     continue;
@@ -771,6 +823,66 @@
             });
         };
 
+        const renderRfChart = (chartPayload) => {
+            if (!(rfCanvas instanceof HTMLCanvasElement) || !(rfInterfaceSelect instanceof HTMLSelectElement)) return;
+            if (rfChart) rfChart.destroy();
+            const interfaces = chartPayload.rfChannelLoad?.interfaces || [];
+            const selectedId = rfInterfaceSelect.value;
+            rfInterfaceSelect.replaceChildren(...interfaces.map((item) => {
+                const option = document.createElement("option");
+                option.value = String(item.interface_id);
+                option.textContent = item.name;
+                return option;
+            }));
+            if (interfaces.some((item) => String(item.interface_id) === selectedId)) rfInterfaceSelect.value = selectedId;
+            rfInterfaceSelect.disabled = !interfaces.length;
+            const selected = interfaces.find((item) => String(item.interface_id) === rfInterfaceSelect.value);
+            const labels = chartPayload.labels || [];
+            const series = selected?.series || {};
+            const values = series.rf_channel_occupancy_pct || labels.map(() => null);
+            const thresholds = chartPayload.rfChannelLoad?.thresholds_pct;
+            const options = buildSharedOptions();
+            options.scales.y.min = 0;
+            const occupancyValues = values.filter((value) => value != null).map(Number).filter(Number.isFinite);
+            const maxOccupancy = occupancyValues.length ? Math.max(...occupancyValues) : null;
+            const paddedMaximum = maxOccupancy == null ? 100 : maxOccupancy + 15;
+            const gridStep = maxOccupancy != null && maxOccupancy <= 50 ? 5 : 10;
+            options.scales.y.max = maxOccupancy == null ? 100 : Math.max(gridStep, Math.ceil(paddedMaximum / gridStep) * gridStep);
+            delete options.scales.y.ticks.precision;
+            options.scales.y.ticks.stepSize = maxOccupancy == null ? 10 : gridStep;
+            options.scales.y.ticks.callback = (value) => `${value}%`;
+            options.elements.line.tension = 0;
+            options.plugins.legend.display = false;
+            options.plugins.tooltip = {
+                filter: (item) => item.datasetIndex === 0 && values[item.dataIndex] != null,
+                callbacks: {
+                    label: (item) => {
+                        const index = item.dataIndex;
+                        const value = values[index];
+                        return [
+                            `${rfLabels.load}: ${Number(value).toFixed(1)}% (${rfLabels[series.rf_channel_state?.[index]] || ""})`,
+                            `${rfLabels.airtime}: ${Number(series.rf_airtime_seconds?.[index]).toFixed(1)} ${rfLabels.seconds}`,
+                            `${rfLabels.window}: ${chartPayload.outputBucketMinutes} ${rfLabels.minutes}`,
+                            `${rfLabels.frames}: ${series.rf_frames_total?.[index] || 0}`,
+                        ];
+                    },
+                },
+            };
+            const datasets = [{
+                label: rfLabels.load, data: values,
+                borderColor: chartPalette.trafficColorDefault,
+                backgroundColor: withAlpha(chartPalette.trafficColorDefault, 0.14),
+                fill: true, spanGaps: false,
+            }];
+            if (thresholds) {
+                for (const [key, color] of [["busy", chartPalette.trafficColorOwnWxTx], ["congested", chartPalette.trafficColorRepeatedTx]]) {
+                    datasets.push({label: rfLabels[key], data: labels.map(() => thresholds[key]),
+                        borderColor: color, borderDash: [5, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, fill: false});
+                }
+            }
+            rfChart = new window.Chart(rfCanvas.getContext("2d"), {type: "line", data: {labels, datasets}, options});
+        };
+
         const renderCharts = (chartPayload) => {
             chartPalette = readChartPalette();
             lastRenderedPayload = chartPayload;
@@ -870,6 +982,7 @@
                 });
             }
 
+            renderRfChart(chartPayload);
             applyZoomBoundsToCharts();
 
             if (mainWindowNode) {
@@ -921,6 +1034,13 @@
             bindMouseZoomForCanvas(mainCanvas, () => mainChart);
         }
         bindMouseZoomForCanvas(directionCanvas, () => directionChart);
+        if (rfCanvas instanceof HTMLCanvasElement) bindMouseZoomForCanvas(rfCanvas, () => rfChart);
+        if (rfInterfaceSelect instanceof HTMLSelectElement) {
+            rfInterfaceSelect.addEventListener("change", () => {
+                renderRfChart(lastRenderedPayload);
+                applyZoomBoundsToCharts();
+            });
+        }
 
         const loadRangePayload = async (rangeValue) => {
             const normalizedRange = normalizeRangeValue(rangeValue);
@@ -1009,4 +1129,76 @@
         });
     })();
 </script>
+{% if current_user.role == "admin" %}
+<script>
+    (() => {
+        const tile = document.getElementById("dashboard-performance");
+        if (!(tile instanceof HTMLElement)) return;
+        const score = document.getElementById("dashboard-performance-score");
+        const label = document.getElementById("dashboard-performance-label");
+        const headroom = document.getElementById("dashboard-performance-headroom");
+        const labels = {
+            Excellent: {{ t("Excellent")|tojson }},
+            Good: {{ t("Good")|tojson }},
+            Sufficient: {{ t("Sufficient")|tojson }},
+            Marginal: {{ t("Marginal")|tojson }},
+            Insufficient: {{ t("Insufficient")|tojson }},
+        };
+        const startingMeasurementLabel = {{ t("Starting measurement")|tojson }};
+        const coreUnavailableLabel = {{ t("APRS core unavailable")|tojson }};
+        const responseTimeLabel = {{ t("APRSBox response time")|tojson }};
+        const performanceUrl = {{ (request.scope.root_path ~ '/api/dashboard/performance')|tojson }};
+
+        const render = (performance) => {
+            const tone = String(performance?.tone || "neutral");
+            const color = tone === "ok" ? "green" : tone === "warn" ? "amber" : tone === "error" ? "red" : "violet";
+            tile.classList.remove(
+                "dashboard-v2-kpi-tile-green",
+                "dashboard-v2-kpi-tile-amber",
+                "dashboard-v2-kpi-tile-red",
+                "dashboard-v2-kpi-tile-violet",
+            );
+            tile.classList.add(`dashboard-v2-kpi-tile-${color}`);
+            if (performance?.status !== "ready" || !Number.isInteger(performance?.score)) {
+                if (score instanceof HTMLElement) score.textContent = "—";
+                if (label instanceof HTMLElement) {
+                    label.textContent = performance?.status === "unavailable"
+                        ? coreUnavailableLabel
+                        : `${startingMeasurementLabel}…`;
+                }
+                if (headroom instanceof HTMLElement) headroom.textContent = "";
+                return;
+            }
+            if (score instanceof HTMLElement) score.textContent = `${performance.score} / 5`;
+            if (label instanceof HTMLElement) label.textContent = labels[performance.label] || performance.label || "";
+            if (headroom instanceof HTMLElement) {
+                const p95 = Number(performance.event_loop_p95_ms);
+                headroom.textContent = Number.isFinite(p95)
+                    ? `${responseTimeLabel}: ${p95.toFixed(1)} ms`
+                    : "";
+            }
+        };
+        let refreshTimer = null;
+        const load = async () => {
+            let performance;
+            try {
+                const response = await fetch(performanceUrl, { headers: { Accept: "application/json" } });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                performance = await response.json();
+            } catch (_) {
+                performance = { status: "unavailable", tone: "error" };
+            }
+            render(performance);
+            refreshTimer = window.setTimeout(
+                () => void load(),
+                performance?.status === "warming" ? 1000 : 30000,
+            );
+        };
+        void load();
+        window.addEventListener("beforeunload", () => {
+            if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+        });
+    })();
+</script>
+{% endif %}
 {% endblock %}

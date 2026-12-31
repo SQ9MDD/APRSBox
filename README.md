@@ -162,3 +162,42 @@ Po instalacji:
 - panel WWW: `http://<host>:8000/login`
 - domyślny login: `admin`
 - domyślne hasło: `aprs`
+
+### Read-only SSH console
+
+The local console provides a simple interactive prompt for root over SSH.
+The installer and updater install it automatically as `/opt/aprsbox/aprsboxcli`
+(or under `APRSBOX_INSTALL_ROOT` when customized). Start it with:
+
+```sh
+sudo /opt/aprsbox/aprsboxcli
+```
+
+On Alpine, use `doas` instead of `sudo`. The console uses only the Python 3
+standard library and does not start a service. By default it reads
+`data/aprsbox.db` under the installation root, or `APRSBOX_DB_PATH` if present in its own
+process environment. If the running APRSBox service uses a different database,
+pass its actual path explicitly, for example:
+
+```sh
+sudo /opt/aprsbox/aprsboxcli --db-path /path/to/aprsbox.db
+```
+
+Service environment variables are not automatically inherited through SSH or
+sudo, so check the service configuration when using a custom database. The
+console never initializes or migrates a database. Station results use the
+existing map snapshot and are unavailable until APRSBox has built it; packets
+are limited to stored received TNC2 frames and the configured retention period.
+Service status is reported when systemd or OpenRC can be detected; connection
+and individual process status are not currently available.
+
+Commands: `/help` or `?`; `/ps`; `/msg` or `lm` (optionally followed by a
+count from 1 to 200); `/msg r ID`, `r ID` or `rID` to read a message by its
+stable database ID; `/stations` or `ls`; `/packets` or `lp`; and `/quit`,
+`/exit` or `q`. Ctrl+D and Ctrl+C also exit. Reading does not mark messages
+as read. To remove the console, run `sudo rm /opt/aprsbox/aprsboxcli`. The next
+installation or update restores it. On an existing installation, the first update
+from an older updater installs the new updater; a second update installs the
+console. The installation root is owned by root and
+is not writable by the service account, so the root-run console cannot be
+replaced by that account; application data directories remain service-owned.

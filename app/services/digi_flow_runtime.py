@@ -6,7 +6,7 @@ import math
 import re
 import time
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -25,7 +25,7 @@ from app.services.aprsis import (
     record_aprsis_tx_result,
 )
 from app.services.aprsis_tx_dispatcher import AprsIsTxDispatcher
-from app.services.content import get_station_settings, parse_tnc2_frame
+from app.services.content import parse_tnc2_frame
 from app.services.aprsis_rf import (
     ALLOW_RULES_STEP_TYPE,
     APRSIS_FLOW_SOURCE_KIND,
@@ -79,6 +79,9 @@ _LOCAL_IDENTITY_MY = "my_station"
 _LOCAL_IDENTITY_WX = "wx_station"
 DIGI_FLOW_QUEUE_MAX_FRAMES = 256
 EVENT_LOOP_LAG_SAMPLE_INTERVAL_SECONDS = 0.1
+EVENT_LOOP_LAG_SAMPLE_LIMIT = 3_000
+DIGI_RF_HOT_PATH_SAMPLE_LIMIT = 256
+DIGI_HOT_PATH_HEALTH_EVENT_WINDOW_SECONDS = 300.0
 
 
 def _monotonic_delta_ms(start: Any, end: Any) -> float | None:
@@ -222,6 +225,7 @@ class DigiFlowRuntimeService:
         self._aprsis_rf_flow_buckets: dict[tuple[int, str], _TokenBucket] = {}
         self._aprsis_rf_source_buckets: dict[tuple[int, str, str], _TokenBucket] = {}
         self._aprsis_rf_recipient_buckets: dict[tuple[int, str, str], _TokenBucket] = {}
+        self._aprsis_rf_stat_tasks: set[asyncio.Task[None]] = set()
         self._latency_metrics: dict[str, dict[str, float | int | None]] = {}
         self._latency_by_source_interface: dict[
             tuple[str, int | None, str], dict[str, dict[str, float | int | None]]
@@ -230,9 +234,13 @@ class DigiFlowRuntimeService:
             tuple[str, int | None, str], dict[str, dict[str, dict[str, float | int | None]]]
         ] = {}
         self._max_queue_depth = 0
+        self._event_loop_lag_samples_ms: deque[float] = deque(maxlen=EVENT_LOOP_LAG_SAMPLE_LIMIT)
+        self._rf_digi_hot_path_samples_ms: deque[float] = deque(maxlen=DIGI_RF_HOT_PATH_SAMPLE_LIMIT)
+        self._recent_digiflow_queue_overflows: deque[float] = deque(maxlen=DIGI_FLOW_QUEUE_MAX_FRAMES)
         reload_digi_flow_routing_snapshot()
 
     def latency_snapshot(self) -> dict[str, Any]:
+        self._prune_hot_path_health_events()
         routing_snapshot = get_digi_flow_routing_snapshot()
         dispatcher_snapshot = (
             self._rf_tx_dispatcher.latency_snapshot()
@@ -269,7 +277,8 @@ class DigiFlowRuntimeService:
                     key=lambda key: (key[0], key[2], key[1] or 0),
                 )
             ],
-            "event_loop_lag_ms": dict(self._latency_metrics.get("event_loop_lag", {})),
+            "event_loop_lag_ms": self._event_loop_lag_snapshot(),
+            "rf_digi_hot_path_ms": self._rf_digi_hot_path_snapshot(),
             "digiflow_config_cache": {
                 "revision": routing_snapshot.revision,
                 "enabled_flow_count": len(routing_snapshot.flows),
@@ -280,6 +289,7 @@ class DigiFlowRuntimeService:
                 "current_depth": self._queue.qsize(),
                 "max_depth": self._max_queue_depth,
                 "capacity": self._queue.maxsize,
+                "recent_queue_overflows": len(self._recent_digiflow_queue_overflows),
             },
             "rf_tx_dispatcher": dispatcher_snapshot,
             "aprsis_tx_dispatcher": (
@@ -302,6 +312,63 @@ class DigiFlowRuntimeService:
         if value_ms is None:
             return
         self._update_latency_metric(self._latency_metrics, name, value_ms)
+
+    def _rf_digi_hot_path_snapshot(self) -> dict[str, float | int | None]:
+        samples = sorted(self._rf_digi_hot_path_samples_ms)
+        sample_count = len(samples)
+        if not samples:
+            return {"sample_count": 0, "p99_ms": None, "sample_limit": DIGI_RF_HOT_PATH_SAMPLE_LIMIT}
+        p99_index = max(0, math.ceil(sample_count * 0.99) - 1)
+        return {
+            "sample_count": sample_count,
+            "p99_ms": samples[p99_index],
+            "sample_limit": DIGI_RF_HOT_PATH_SAMPLE_LIMIT,
+        }
+
+    def _event_loop_lag_snapshot(self) -> dict[str, float | int | None]:
+        """Return a bounded recent view, not a lifetime average or maximum.
+
+        The loop is sampled independently of RF traffic, so it is suitable for
+        showing whether a small host is keeping up even when every TNC is idle.
+        """
+        samples = sorted(self._event_loop_lag_samples_ms)
+        snapshot = dict(self._latency_metrics.get("event_loop_lag", {}))
+        sample_count = len(samples)
+        if not samples:
+            snapshot.update(
+                {
+                    "sample_count": 0,
+                    "sample_limit": EVENT_LOOP_LAG_SAMPLE_LIMIT,
+                    "p95_ms": None,
+                    "p99_ms": None,
+                }
+            )
+            return snapshot
+
+        def percentile(percent: float) -> float:
+            return samples[max(0, math.ceil(sample_count * percent) - 1)]
+
+        snapshot.update(
+            {
+                "sample_count": sample_count,
+                "sample_limit": EVENT_LOOP_LAG_SAMPLE_LIMIT,
+                "p95_ms": percentile(0.95),
+                "p99_ms": percentile(0.99),
+            }
+        )
+        return snapshot
+
+    def _record_rf_digi_hot_path(self, context: dict[str, Any], *, viscous_delay_seconds: float, sent: bool) -> None:
+        if not sent or viscous_delay_seconds > 0 or str(context.get("source_kind") or "") != "receiver_rf":
+            return
+        elapsed_ms = _monotonic_delta_ms(context.get("rx_received_monotonic"), time.monotonic())
+        if elapsed_ms is not None:
+            self._rf_digi_hot_path_samples_ms.append(elapsed_ms)
+
+    def _prune_hot_path_health_events(self) -> None:
+        cutoff = time.monotonic() - DIGI_HOT_PATH_HEALTH_EVENT_WINDOW_SECONDS
+        while self._recent_digiflow_queue_overflows and self._recent_digiflow_queue_overflows[0] < cutoff:
+            self._recent_digiflow_queue_overflows.popleft()
 
     def _record_source_latency(
         self,
@@ -413,6 +480,7 @@ class DigiFlowRuntimeService:
         for task in cleanup_tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        await self._wait_for_aprsis_rf_stats()
         if self._task is None:
             return
         self._task.cancel()
@@ -431,7 +499,9 @@ class DigiFlowRuntimeService:
         while not self._stop_event.is_set():
             await asyncio.sleep(max(0.0, expected - time.monotonic()))
             observed = time.monotonic()
-            self._record_latency("event_loop_lag", max(0.0, (observed - expected) * 1000.0))
+            lag_ms = max(0.0, (observed - expected) * 1000.0)
+            self._event_loop_lag_samples_ms.append(lag_ms)
+            self._record_latency("event_loop_lag", lag_ms)
             expected += self._event_loop_lag_sample_interval
             if expected < observed:
                 expected = observed + self._event_loop_lag_sample_interval
@@ -447,6 +517,7 @@ class DigiFlowRuntimeService:
         if self._aprsis_tx_dispatcher is not None:
             await self._aprsis_tx_dispatcher.wait_until_idle()
         await self._trace_writer.wait_until_idle()
+        await self._wait_for_aprsis_rf_stats()
 
     def _log_digi_flow_event(self, **event: Any) -> None:
         collector = _active_worker_timing.get()
@@ -535,6 +606,7 @@ class DigiFlowRuntimeService:
             )
             if aprsis_targeted:
                 record_aprsis_tx_result(sent=False, frame_line=str(frame["raw_payload"]))
+            self._recent_digiflow_queue_overflows.append(time.monotonic())
             log_event(
                 "WARNING",
                 "digi_flow_runtime",
@@ -553,9 +625,8 @@ class DigiFlowRuntimeService:
                 "drop_reason": "routing_queue_full",
             }
         self._max_queue_depth = max(self._max_queue_depth, self._queue.qsize())
-        source_is_aprsis = str(frame["source_kind"]) == APRSIS_FLOW_SOURCE_KIND
         log_event(
-            "DEBUG" if source_is_aprsis else "INFO",
+            "DEBUG",
             "digi_flow_runtime",
             (
                 "Enqueued DIGI Flow frame "
@@ -783,7 +854,7 @@ class DigiFlowRuntimeService:
             for flow in flows:
                 flow_id = int(flow["id"])
                 if str(frame.get("source_kind") or "") == APRSIS_FLOW_SOURCE_KIND:
-                    record_aprsis_rf_stat(flow_id, "received_from_aprsis")
+                    self._record_aprsis_rf_stat(flow_id, "received_from_aprsis")
                 flow_name = str(flow.get("name") or f"flow-{flow_id}")
                 source_label = f"{frame['source_kind']}:{frame['source_ref']}"
                 self._log_digi_flow_event(
@@ -1020,7 +1091,11 @@ class DigiFlowRuntimeService:
                 stat_counter="dropped_safety_guard",
             )
         if target_kind == "tx_rf":
-            _target, target_reason = validate_aprsis_rf_target(flow.get("target_ref"), require_active=True)
+            _target, target_reason = validate_aprsis_rf_target(
+                flow.get("target_ref"),
+                require_active=True,
+                routing_snapshot=get_digi_flow_routing_snapshot(),
+            )
             if target_reason:
                 return self._drop_aprsis_rf(
                     context,
@@ -1155,6 +1230,7 @@ class DigiFlowRuntimeService:
             context.get("parsed"),
             flow_id=flow_id,
             local_igate=_local_station_identity(),
+            routing_snapshot=get_digi_flow_routing_snapshot(),
         )
         route = str(result.get("route") or "")
         reason = str(result.get("reason") or "message_policy_rejected")
@@ -1182,7 +1258,7 @@ class DigiFlowRuntimeService:
                 if route == "message"
                 else "matched_associated_position"
             )
-            record_aprsis_rf_stat(flow_id, stat_counter)
+            self._record_aprsis_rf_stat(flow_id, stat_counter)
             if route == "message":
                 message = (
                     "APRS-IS Message Delivery Rule passed "
@@ -1246,7 +1322,7 @@ class DigiFlowRuntimeService:
         matched = matches_default_deny_filter(
             context.get("parsed"),
             config,
-            get_station_settings(),
+            get_digi_flow_routing_snapshot().station_settings,
         )
         if not matched:
             context["aprsis_default_deny_filter_matched"] = False
@@ -1258,7 +1334,7 @@ class DigiFlowRuntimeService:
                 event_type="inclusive_allow_rules",
             )
         context["aprsis_default_deny_filter_matched"] = True
-        record_aprsis_rf_stat(flow_id, "matched_allow_rule")
+        self._record_aprsis_rf_stat(flow_id, "matched_allow_rule")
         self._log_digi_flow_event(
             frame_uid=context["frame_uid"],
             flow_id=flow_id,
@@ -1301,7 +1377,7 @@ class DigiFlowRuntimeService:
         event_type: str = "rf_guard",
     ) -> dict[str, str]:
         flow_id = int(context["flow"]["id"])
-        record_aprsis_rf_stat(flow_id, stat_counter)
+        self._record_aprsis_rf_stat(flow_id, stat_counter)
         self._log_digi_flow_event(
             frame_uid=context["frame_uid"],
             flow_id=flow_id,
@@ -2339,9 +2415,16 @@ class DigiFlowRuntimeService:
                 else context.get("enqueue_monotonic"),
                 max_age_seconds=DIGI_TX_BASE_MAX_AGE_SECONDS + viscous_delay_seconds,
             )
+        if not success and "queue is full" in str(detail or "").lower():
+            self._recent_digiflow_queue_overflows.append(time.monotonic())
         self._record_latency(
             "digi_decision_to_rf_tx_enqueue",
             _monotonic_delta_ms(decision_monotonic, time.monotonic()),
+        )
+        self._record_rf_digi_hot_path(
+            context,
+            viscous_delay_seconds=viscous_delay_seconds,
+            sent=success,
         )
         decision = "tx" if success else "drop"
         message = (
@@ -2380,7 +2463,11 @@ class DigiFlowRuntimeService:
                 event_type="rf_tx_guard",
             )
         target = str(dict(target_step.get("config") or {}).get("rf_target") or "").strip()
-        _target_row, target_reason = validate_aprsis_rf_target(target, require_active=True)
+        _target_row, target_reason = validate_aprsis_rf_target(
+            target,
+            require_active=True,
+            routing_snapshot=get_digi_flow_routing_snapshot(),
+        )
         if target_reason:
             return self._drop_aprsis_rf(
                 context,
@@ -2480,7 +2567,11 @@ class DigiFlowRuntimeService:
                 return
             target_config = dict(target_step.get("config") or {})
             target_name = str(target_config.get("rf_target") or flow.get("target_ref") or "").strip()
-            target_row, target_reason = validate_aprsis_rf_target(target_name, require_active=True)
+            target_row, target_reason = validate_aprsis_rf_target(
+                target_name,
+                require_active=True,
+                routing_snapshot=get_digi_flow_routing_snapshot(),
+            )
             if target_reason or target_row is None:
                 self._finish_aprsis_rf_pending_drop(
                     entry,
@@ -2587,7 +2678,7 @@ class DigiFlowRuntimeService:
             )
             if not success:
                 reason = str(detail or "target_unavailable")
-                record_aprsis_rf_stat(entry.flow_id, "tx_failed")
+                self._record_aprsis_rf_stat(entry.flow_id, "tx_failed")
                 self._log_digi_flow_event(
                     frame_uid=entry.context["frame_uid"],
                     flow_id=entry.flow_id,
@@ -2605,7 +2696,7 @@ class DigiFlowRuntimeService:
                 return
             seen.queued_at = now
             self._aprsis_rf_seen.move_to_end(entry.packet_hash)
-            record_aprsis_rf_stat(entry.flow_id, "queued_to_rf")
+            self._record_aprsis_rf_stat(entry.flow_id, "queued_to_rf")
             entry.context["current_line"] = tx_line
             route_authorization = str(entry.context.get("aprsis_route_authorization") or "")
             delivery_result = dict(entry.context.get("aprsis_message_delivery_result") or {})
@@ -2646,6 +2737,30 @@ class DigiFlowRuntimeService:
             event_type="rf_tx_guard",
         )
         self._log_pipeline_finished(entry.context, decision="drop")
+
+    def _record_aprsis_rf_stat(self, flow_id: int, counter: str) -> None:
+        task = asyncio.create_task(
+            self._persist_aprsis_rf_stat(flow_id, counter),
+            name=f"aprsbox-aprsis-rf-stat-{flow_id}-{counter}",
+        )
+        self._aprsis_rf_stat_tasks.add(task)
+        task.add_done_callback(self._aprsis_rf_stat_tasks.discard)
+
+    async def _persist_aprsis_rf_stat(self, flow_id: int, counter: str) -> None:
+        try:
+            await asyncio.to_thread(record_aprsis_rf_stat, flow_id, counter)
+        except Exception as exc:
+            error = str(exc).strip() or exc.__class__.__name__
+            await asyncio.to_thread(
+                log_event,
+                "WARNING",
+                "digi_flow_runtime",
+                f"Could not persist APRS-IS to RF statistic {counter} for flow {flow_id}: {error}",
+            )
+
+    async def _wait_for_aprsis_rf_stats(self) -> None:
+        while self._aprsis_rf_stat_tasks:
+            await asyncio.gather(*tuple(self._aprsis_rf_stat_tasks), return_exceptions=True)
 
     def _consume_aprsis_rf_rate_limit(
         self,

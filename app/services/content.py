@@ -26,7 +26,7 @@ from app.db import (
     set_app_setting,
     utc_now,
 )
-from app.i18n import get_app_language, get_translator
+from app.i18n import get_app_language, get_format_translator, get_translator
 from app.services.alarm_groups import (
     alarm_event_meets_category_threshold,
     get_aprs_alarm_enabled,
@@ -214,6 +214,7 @@ def get_section_rows(
                    recurrence_duration_minutes, recurrence_interval_value,
                    recurrence_interval_unit, recurrence_until_utc,
                    latitude, longitude, symbol_table, symbol_code, symbol_overlay, path, comment
+                   {', group_name' if slug == 'objects' else ''}
                    {', lifetime' if slug == 'objects' else ''}
             FROM {definition.table_name}
             ORDER BY id DESC
@@ -550,6 +551,25 @@ def set_modem_enabled(row_id: int, enabled: bool) -> None:
     reload_digi_flow_routing_snapshot()
     state = "enabled" if enabled else "disabled"
     log_event("INFO", "config", f"Interface {row_id} {state}")
+
+
+def set_object_enabled(row_id: int, enabled: bool) -> None:
+    """Change only the user-controlled object enabled flag.
+
+    Activation windows and lifetime remain data evaluated by the existing
+    scheduler, so this action deliberately does not recalculate or overwrite
+    any schedule fields.
+    """
+    timestamp = utc_now()
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE aprs_objects SET is_enabled = ?, updated_at = ? WHERE id = ?",
+            (int(enabled), timestamp, row_id),
+        )
+        if cursor.rowcount == 0:
+            raise ValueError("Object not found.")
+    state = "enabled" if enabled else "disabled"
+    log_event("INFO", "config", f"Object {row_id} {state}")
 
 
 def get_station_settings(*, include_tx_runtime: bool = True) -> dict[str, Any]:
@@ -3337,6 +3357,8 @@ def _build_station_snapshots_from_rows(
             station["symbol_code"] = symbol_code
         if not station["comment"] and aprs_data.get("comment"):
             station["comment"] = aprs_data["comment"]
+        if not station.get("comment_raw") and packet_group in {"position", "object"}:
+            station["comment_raw"] = str(aprs_data.get("comment_raw") or "")
         if (
             not station.get("status_text")
             and str(aprs_data.get("packet_group") or "").strip().lower() == "status"
@@ -3381,6 +3403,7 @@ def _merge_station_snapshots(
         "symbol_code",
         "symbol_icon",
         "comment",
+        "comment_raw",
         "latitude",
         "longitude",
         "aprs_device",
@@ -3495,6 +3518,7 @@ def _new_station_snapshot(
         "symbol_code": "",
         "symbol_icon": get_aprs_symbol_icon_fallback_path() if materialize_display else "",
         "comment": "",
+        "comment_raw": "",
         "status_text": "",
         "data_raw": {},
         "mic_e": None,
@@ -3690,15 +3714,7 @@ def _format_last_heard(timestamp: str) -> str:
 
     now = datetime.now(timezone.utc)
     delta_seconds = max(0, int((now - heard_at).total_seconds()))
-    relative = "teraz"
-    if delta_seconds < 60:
-        relative = "teraz"
-    elif delta_seconds < 3600:
-        minutes = delta_seconds // 60
-        relative = f"{minutes} {_pluralize_minutes(minutes)} temu"
-    else:
-        hours = delta_seconds // 3600
-        relative = f"{hours} {_pluralize_hours(hours)} temu"
+    relative = _format_relative_age(delta_seconds)
     return f"{heard_at.strftime('%Y.%m.%d %H:%M UTC')} ({relative})"
 
 
@@ -3709,15 +3725,24 @@ def _format_last_heard_parts(timestamp: str) -> tuple[str, str]:
 
     now = datetime.now(timezone.utc)
     delta_seconds = max(0, int((now - heard_at).total_seconds()))
-    if delta_seconds < 60:
-        relative = "teraz"
-    elif delta_seconds < 3600:
-        minutes = delta_seconds // 60
-        relative = f"{minutes} {_pluralize_minutes(minutes)} temu"
-    else:
-        hours = delta_seconds // 3600
-        relative = f"{hours} {_pluralize_hours(hours)} temu"
+    relative = _format_relative_age(delta_seconds)
     return heard_at.strftime("%Y.%m.%d %H:%M UTC"), relative
+
+
+def _format_relative_age(delta_seconds: int) -> str:
+    translate = get_format_translator(get_app_language())
+    if delta_seconds < 60:
+        return translate("Just now")
+
+    value = delta_seconds // 60 if delta_seconds < 3600 else delta_seconds // 3600
+    unit = "minute" if delta_seconds < 3600 else "hour"
+    if value == 1:
+        key = f"{{count}} {unit} ago"
+    elif value % 10 in {2, 3, 4} and value % 100 not in {12, 13, 14}:
+        key = f"{{count}} {unit}s ago (few)"
+    else:
+        key = f"{{count}} {unit}s ago"
+    return translate(key, {"count": value})
 
 
 def _last_heard_age_seconds(timestamp: str) -> int | None:
@@ -3951,22 +3976,6 @@ def station_summary(stations: list[dict[str, Any]]) -> dict[str, int]:
         else:
             summary["stationary"] += 1
     return summary
-
-
-def _pluralize_minutes(value: int) -> str:
-    if value == 1:
-        return "minutę"
-    if value % 10 in {2, 3, 4} and value % 100 not in {12, 13, 14}:
-        return "minuty"
-    return "minut"
-
-
-def _pluralize_hours(value: int) -> str:
-    if value == 1:
-        return "godzinę"
-    if value % 10 in {2, 3, 4} and value % 100 not in {12, 13, 14}:
-        return "godziny"
-    return "godzin"
 
 
 def _parse_aprs_packet(packet: dict[str, str]) -> dict[str, Any] | None:
@@ -4467,6 +4476,7 @@ def _parse_object_packet(info: str) -> dict[str, Any] | None:
         "symbol": f"{symbol_table}{symbol_code}",
         "comment": info[37:].strip(),
     }
+    result["comment_raw"] = result["comment"]
     object_extension = _parse_object_extension(result["symbol"], result["comment"])
     if object_extension:
         result["data"] = object_extension
@@ -4680,6 +4690,7 @@ def _parse_weather_fields(text: str) -> dict[str, float | int] | None:
 
 def _attach_comment_extensions(result: dict[str, Any]) -> None:
     comment = result.get("comment", "") or ""
+    result.setdefault("comment_raw", comment)
     data: dict[str, Any] = dict(result.get("data", {}) or {})
     preserve_qsy_callsign_in_comment = False
     is_weather_context = bool(result.get("packet_group") == "weather" or result.get("symbol", "").endswith("_"))
@@ -4951,20 +4962,20 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
 
     phg_power_w = metrics.get("phg_power_w")
     if phg_power_w is not None:
-        items.append(_weather_item("gauge.svg", "Moc PHG", f"{int(phg_power_w)} W"))
+        items.append(_weather_item("gauge.svg", "Moc PHG", f"{int(phg_power_w)} W", key="phg_power_w"))
 
     phg_height_ft = metrics.get("phg_height_ft")
     if phg_height_ft is not None:
         value = f"{int(phg_height_ft)} ft" if use_imperial else f"{int(round(float(phg_height_ft) * 0.3048))} m"
-        items.append(_weather_item("arrow-up.svg", "Wysokość PHG", value))
+        items.append(_weather_item("arrow-up.svg", "Wysokość PHG", value, key="phg_height_ft"))
 
     phg_gain_dbi = metrics.get("phg_gain_dbi")
     if phg_gain_dbi is not None:
-        items.append(_weather_item("speedometer.svg", "Zysk PHG", f"{int(phg_gain_dbi)} dBi"))
+        items.append(_weather_item("speedometer.svg", "Zysk PHG", f"{int(phg_gain_dbi)} dBi", key="phg_gain_dbi"))
 
     phg_direction = metrics.get("phg_direction")
     if phg_direction is not None:
-        items.append(_weather_item("compass-outline.svg", "Kierunek PHG", str(phg_direction)))
+        items.append(_weather_item("compass-outline.svg", "Kierunek PHG", str(phg_direction), key="phg_direction"))
 
     object_shape = metrics.get("object_shape")
     if object_shape is not None:
@@ -4984,7 +4995,7 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
 
     qsy_frequency_mhz = metrics.get("qsy_frequency_mhz")
     if qsy_frequency_mhz is not None:
-        items.append(_weather_item("radio-handheld.svg", "QSY", f"{float(qsy_frequency_mhz):.3f} MHz"))
+        items.append(_weather_item("radio-handheld.svg", "QSY", f"{float(qsy_frequency_mhz):.3f} MHz", key="qsy_frequency_mhz"))
 
     qsy_tone = metrics.get("qsy_tone")
     if qsy_tone is not None:
@@ -5021,8 +5032,11 @@ def _format_decoded_data_for_display(metrics: dict[str, float | int | str], unit
     return items
 
 
-def _weather_item(icon: str, label: str, value: str) -> dict[str, str]:
-    return {"icon": icon, "label": label, "value": value}
+def _weather_item(icon: str, label: str, value: str, *, key: str | None = None) -> dict[str, str]:
+    item = {"icon": icon, "label": label, "value": value}
+    if key is not None:
+        item["key"] = key
+    return item
 
 
 def _match_group(text: str, pattern: str) -> str:
@@ -5134,6 +5148,9 @@ def _normalize_modem_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if modem_type not in supported_modem_types:
         raise ValueError("Unsupported interface type.")
 
+    # This is RF modem bitrate, never the serial UART baud_rate.  APRS KISS
+    # interfaces use the fixed, conservative application default for now.
+    normalized["rf_bitrate"] = 1200 if modem_type in {"SERIALL", "TCP"} else None
     normalized["modem_type"] = modem_type
     normalized["name"] = str(payload.get("name") or "").strip()
     normalized["band"] = str(payload.get("band") or "").strip().lower()
@@ -5218,6 +5235,12 @@ def _normalize_aprs_entity_payload(kind: str, payload: dict[str, Any]) -> dict[s
         if lifetime not in {"temporary", "permanent"}:
             raise ValueError("Object lifetime must be temporary or permanent.")
         normalized["lifetime"] = lifetime
+        group_name = str(payload.get("group_name") or "").strip()
+        if len(group_name) > 80:
+            raise ValueError("Group name must be 80 characters or fewer.")
+        if any(ord(char) < 32 for char in group_name):
+            raise ValueError("Group name may not contain control characters.")
+        normalized["group_name"] = group_name or None
     else:
         if len(name) < 3 or len(name) > 9:
             raise ValueError("Item name must be 3-9 printable ASCII characters.")
@@ -5280,6 +5303,13 @@ def _normalize_aprs_message_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if message_kind not in {"bulletin", "announcement", "group_bulletin"}:
         raise ValueError("Type must be bulletin, announcement or group bulletin.")
     normalized["message_kind"] = message_kind
+
+    folder_name = str(payload.get("folder_name") or "").strip()
+    if len(folder_name) > 80:
+        raise ValueError("Folder name must be 80 characters or fewer.")
+    if any(ord(char) < 32 or ord(char) == 127 for char in folder_name):
+        raise ValueError("Folder name may not contain control characters.")
+    normalized["folder_name"] = folder_name or None
 
     bulletin_code = str(payload.get("bulletin_code") or "").strip().upper()
     group_name = str(payload.get("group_name") or "").strip().upper()

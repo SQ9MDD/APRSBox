@@ -15,6 +15,7 @@ from app.db import (
     set_app_setting,
     utc_now,
 )
+from app.i18n import get_app_language, get_translator
 from app.services.alert_areas import (
     build_alert_area_feature_collection,
     get_active_alert_area_feature_collection,
@@ -53,8 +54,10 @@ MAP_MARKER_CLUSTERING_ENABLED_SETTING_KEY = "map_marker_clustering_enabled"
 MAP_MARKER_SPIDERFY_ENABLED_SETTING_KEY = "map_marker_spiderfy_enabled"
 MAP_MARKER_SPIDERFY_ZOOM_LEVELS_SETTING_KEY = "map_marker_spiderfy_zoom_levels_before_max"
 MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY = "map_marker_spiderfy_nearby_distance_px"
+MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY = "map_station_label_hide_at_zoom"
 DEFAULT_MAP_MARKER_SPIDERFY_ZOOM_LEVELS = 2
 DEFAULT_MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_PX = 20
+DEFAULT_MAP_STATION_LABEL_HIDE_AT_ZOOM = 10
 
 
 def normalize_coverage_fill_opacity_percent(value: Any) -> int:
@@ -124,6 +127,22 @@ def normalize_map_marker_spiderfy_nearby_distance_px(value: Any) -> int:
 def get_map_marker_spiderfy_nearby_distance_px() -> int:
     return normalize_map_marker_spiderfy_nearby_distance_px(
         get_app_setting(MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY)
+    )
+
+
+def normalize_map_station_label_hide_at_zoom(value: Any) -> int:
+    try:
+        normalized = int(str(value).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_MAP_STATION_LABEL_HIDE_AT_ZOOM
+    if normalized < MAP_SOURCE_ZOOM_MIN or normalized > MAP_SOURCE_ZOOM_MAX:
+        return DEFAULT_MAP_STATION_LABEL_HIDE_AT_ZOOM
+    return normalized
+
+
+def get_map_station_label_hide_at_zoom() -> int:
+    return normalize_map_station_label_hide_at_zoom(
+        get_app_setting(MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY)
     )
 
 
@@ -765,6 +784,7 @@ def get_map_page_config(
                 MAP_MARKER_SPIDERFY_ENABLED_SETTING_KEY,
                 MAP_MARKER_SPIDERFY_ZOOM_LEVELS_SETTING_KEY,
                 MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY,
+                MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY,
             )
         )
         enabled_values = {"1", "true", "yes", "on"}
@@ -792,6 +812,9 @@ def get_map_page_config(
             ),
             "marker_spiderfy_nearby_distance_px": normalize_map_marker_spiderfy_nearby_distance_px(
                 map_settings.get(MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY)
+            ),
+            "station_label_hide_at_zoom": normalize_map_station_label_hide_at_zoom(
+                map_settings.get(MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY)
             ),
         }
 
@@ -860,12 +883,41 @@ def _build_map_station_marker_rows(snapshots: list[dict[str, Any]]) -> list[dict
     return stations
 
 
+# Decoded labels originate in the parser; translate them at the map API boundary.
+_MAP_METRIC_LABEL_KEYS = {
+    "Kierunek wiatru": "Wind direction", "Prędkość wiatru": "Wind speed",
+    "Porywy": "Wind gust", "Temperatura": "Temperature", "Deszcz 1h": "Rain 1h",
+    "Deszcz 24h": "Rain 24h", "Deszcz od północy": "Rain since midnight",
+    "Wilgotność": "Humidity", "Ciśnienie": "Pressure", "Promieniowanie": "Radiation",
+    "Moc PHG": "PHG power", "Wysokość PHG": "PHG height", "Zysk PHG": "PHG gain",
+    "Kierunek PHG": "PHG direction", "Kształt obiektu": "Object shape",
+    "Kolor obiektu": "Object color", "Offset Y": "Offset Y", "Offset X": "Offset X",
+    "QSY": "QSY", "Ton": "Tone", "Offset": "Offset", "Zasięg": "Radio range",
+    "Przemiennik": "Repeater", "Kurs": "Course", "Prędkość": "Speed", "Wysokość": "Altitude",
+}
+
+
+_MAP_OBJECT_VALUE_KEYS = {
+    "Okrąg otwarty": "Open circle", "Linia prawa-dół": "Line right-down",
+    "Elipsa otwarta": "Open ellipse", "Trójkąt otwarty": "Open triangle",
+    "Prostokąt otwarty": "Open rectangle", "Okrąg wypełniony": "Filled circle",
+    "Linia lewa-dół": "Line left-down", "Elipsa wypełniona": "Filled ellipse",
+    "Trójkąt wypełniony": "Filled triangle", "Prostokąt wypełniony": "Filled rectangle",
+    **{f"{color} {shade}": f"{english_shade} {english_color}" for color, english_color in (
+        ("Czarny", "black"), ("Niebieski", "blue"), ("Zielony", "green"),
+        ("Cyjan", "cyan"), ("Czerwony", "red"), ("Fiolet", "purple"),
+        ("Żółty", "yellow"), ("Szary", "gray"),
+    ) for shade, english_shade in (("jasny", "Light"), ("ciemny", "Dark"))},
+}
+
+
 def _build_map_station_detail_rows(
     snapshots: list[dict[str, Any]],
     *,
     unit_system: str,
 ) -> list[dict[str, Any]]:
     stations = _build_map_station_marker_rows(snapshots)
+    translate = get_translator(get_app_language())
     details_by_callsign = {
         str(snapshot["display_callsign"]): snapshot
         for snapshot in snapshots
@@ -874,10 +926,31 @@ def _build_map_station_detail_rows(
         snapshot = details_by_callsign.get(str(station["display_callsign"]))
         if snapshot is None:
             continue
-        station["comment"] = snapshot["comment"]
+        # Older projections predate comment_raw. Recover it from the stored
+        # position frame where possible until the station sends a new one.
+        comment_raw = snapshot.get("comment_raw")
+        if comment_raw is None:
+            parsed = parse_tnc2_frame(str(snapshot.get("raw_text") or "")) or {}
+            aprs_data = parsed.get("aprs_data") or {}
+            if aprs_data.get("packet_group") in {"position", "object"}:
+                comment_raw = aprs_data.get("comment_raw")
+        station["comment"] = comment_raw if comment_raw is not None else snapshot["comment"]
         station["data"] = format_decoded_data_for_display(snapshot["data_raw"], unit_system)
+        for item in station["data"]:
+            # Object shape and color are parser-generated values, not user text.
+            if item["label"] in {"Kształt obiektu", "Kolor obiektu"}:
+                item["value"] = translate(_MAP_OBJECT_VALUE_KEYS.get(item["value"], item["value"]))
+            item["label"] = translate(_MAP_METRIC_LABEL_KEYS.get(item["label"], item["label"]))
         station["path"] = snapshot["path"]
         station["aprs_device_short"] = snapshot.get("aprs_device_short", "")
+        device = snapshot.get("aprs_device")
+        station["aprs_device"] = dict(device) if device else None
+        if station["aprs_device"]:
+            for field in ("class_label", "class_description"):
+                value = station["aprs_device"].get(field)
+                if value:
+                    station["aprs_device"][field] = translate(value)
+        station["status_text"] = snapshot.get("status_text", "")
         station["speed"] = _speed_kmh(snapshot["data_raw"])
         station["course"] = _integer_value(snapshot["data_raw"].get("course_deg"))
         station["altitude"] = _altitude_meters(snapshot["data_raw"])

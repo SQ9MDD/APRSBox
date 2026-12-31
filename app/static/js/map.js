@@ -39,6 +39,13 @@
     const markerSpiderfyNearbyDistancePx = Number.isInteger(configuredMarkerSpiderfyNearbyDistance)
         ? Math.min(100, Math.max(1, configuredMarkerSpiderfyNearbyDistance))
         : 20;
+    const configuredStationLabelHideAtZoom = Number.parseInt(
+        root.dataset.stationLabelHideAtZoom || "10",
+        10
+    );
+    const stationLabelHideAtZoom = Number.isInteger(configuredStationLabelHideAtZoom)
+        ? Math.min(30, Math.max(0, configuredStationLabelHideAtZoom))
+        : 10;
 
     const centerOutput = document.getElementById("map-center");
     const zoomOutput = document.getElementById("map-zoom");
@@ -84,6 +91,21 @@
         altitude: root.dataset.i18nAltitude || "Altitude",
         packetType: root.dataset.i18nPacketType || "Packet type",
         comment: root.dataset.i18nComment || "Comment",
+        position: root.dataset.i18nPosition || "Position",
+        status: root.dataset.i18nStatus || "Status",
+        sendMessage: root.dataset.i18nSendMessage || "Send message",
+        viewDetails: root.dataset.i18nViewDetails || "View details",
+        vendor: root.dataset.i18nVendor || "Vendor",
+        model: root.dataset.i18nModel || "Model",
+        deviceClass: root.dataset.i18nClass || "Class",
+        classDescription: root.dataset.i18nClassDescription || "Class description",
+        stationBeacon: root.dataset.i18nStationBeacon || "Station beacon",
+        mobileStation: root.dataset.i18nMobileStation || "Mobile station",
+        aprsObject: root.dataset.i18nAprsObject || "APRS object",
+        aprsItem: root.dataset.i18nAprsItem || "APRS item",
+        rfDirect: root.dataset.i18nRfDirect || "RF direct",
+        rfViaDigi: root.dataset.i18nRfViaDigi || "RF via digi",
+        aprsisOnly: root.dataset.i18nAprsisOnly || "APRS-IS only",
         showTracks: root.dataset.i18nShowTracks || "Show tracks",
         hideTracks: root.dataset.i18nHideTracks || "Hide tracks",
         showCoverage: root.dataset.i18nShowCoverage || "Show coverage",
@@ -669,6 +691,13 @@
         zoomControl: true,
         worldCopyJump: true,
     });
+
+    function syncStationLabelVisibility() {
+        root.classList.toggle(
+            "map-station-labels-hidden",
+            map.getZoom() <= stationLabelHideAtZoom
+        );
+    }
     window.aprsboxCenterMapOn = function (latitude, longitude) {
         if (!Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
             return;
@@ -790,8 +819,10 @@
     coverageLayerGroup.addTo(map);
     trackLayerGroup.addTo(map);
     markerLayerGroup.addTo(map);
+    syncStationLabelVisibility();
     syncMarkerSpiderfierActivation();
     map.on("zoomend", syncMarkerSpiderfierActivation);
+    map.on("zoomend", syncStationLabelVisibility);
     rulerLayer.addTo(map);
     maidenheadGridLayer.addTo(map);
 
@@ -1567,6 +1598,8 @@
                 data: previous.data,
                 path: previous.path,
                 aprs_device_short: previous.aprs_device_short,
+                aprs_device: previous.aprs_device,
+                status_text: previous.status_text,
                 speed: previous.speed,
                 course: previous.course,
                 altitude: previous.altitude,
@@ -2006,43 +2039,88 @@
     }
 
     function tooltipHtml(station) {
-        const lines = [];
+        const callsign = station.display_callsign || station.callsign || "";
+        const iconPath = `${staticRoot}${station.symbol_icon || aprsSymbolIconFallback}`;
         const detailHref = station.detail_href && station.detail_href.startsWith("/") ? `${rootPath}${station.detail_href}` : (station.detail_href || "");
-        const title = detailHref
-            ? `<a class="map-station-link" href="${escapeHtml(detailHref)}">${escapeHtml(station.display_callsign || station.callsign || "")}</a>`
-            : `<strong>${escapeHtml(station.display_callsign || station.callsign || "")}</strong>`;
-        const heardAt = formatTimestamp(station.last_heard_at);
-        const heardAge = formatAge(station.last_heard_age_s);
-        lines.push(title);
-        if (station.aprs_device_short) {
-            lines.push(`<span><strong>${escapeHtml(i18n.aprsClient)}:</strong> ${escapeHtml(station.aprs_device_short)}</span>`);
+        const rows = [];
+        const add = (label, value, cssClass = "") => {
+            if (value === undefined || value === null || value === "") return;
+            const text = String(value);
+            const content = cssClass ? text.split(/(https?:\/\/[^\s<>]+)/gi).map((part) => (
+                /^https?:\/\//i.test(part)
+                    ? `<a href="${escapeHtml(part)}" target="_blank" rel="noopener noreferrer">${escapeHtml(part)}</a>`
+                    : escapeHtml(part)
+            )).join("") : escapeHtml(text);
+            rows.push(`<dt>${escapeHtml(label)}</dt><dd class="${cssClass}">${content}</dd>`);
+        };
+        const age = formatAge(station.last_heard_age_s);
+        const heard = formatTimestamp(station.last_heard_at);
+        add(station.activity_label || i18n.lastActivity, heard ? `${heard}${age ? ` (${age})` : ""}` : "");
+        add(i18n.position, `${Number(station.latitude).toFixed(5)}, ${Number(station.longitude).toFixed(5)}`);
+        add(i18n.comment, station.comment, "map-popup-comment");
+        add(i18n.status, station.status_text || "–", station.status_text ? "map-popup-status" : "");
+        add(i18n.aprsClient, station.aprs_device_short);
+        const device = station.aprs_device || {};
+        add("TOCALL", device.identifier_kind === "tocall" ? device.actual_identifier : "");
+        add(i18n.vendor, device.vendor);
+        add(i18n.model, device.model);
+        add(i18n.deviceClass, device.class_label);
+        add(i18n.classDescription, device.class_description);
+        add("OS", device.os);
+        add(i18n.source, station.source);
+        add(i18n.destination, station.destination);
+        add(i18n.path, station.path);
+
+        const metrics = [];
+        const metric = (label, value, icon) => {
+            if (value === undefined || value === null || value === "") return;
+            metrics.push(`<div class="map-popup-metric"><span class="map-popup-metric-icon" aria-hidden="true">${icon}</span><span><span class="map-popup-metric-label">${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></span></div>`);
+        };
+        const bearing = Number.isFinite(defaultView.latitude) && Number.isFinite(defaultView.longitude)
+            ? `, ${Math.round(bearingBetweenPoints({ lat: defaultView.latitude, lng: defaultView.longitude }, { lat: station.latitude, lng: station.longitude }))}°` : "";
+        const svg = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+        if (Number.isFinite(station.distance_km)) metric(i18n.distance, formatDistance(station.distance_km) + bearing, svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'));
+        if (Number.isFinite(station.phg_power_w)) {
+            const phg = [`${station.phg_power_w} W`];
+            if (Number.isFinite(station.phg_height_ft)) phg.push(`${Math.round(station.phg_height_ft * 0.3048)} m`);
+            if (Number.isFinite(station.phg_gain_dbi)) phg.push(`${station.phg_gain_dbi} dBi`);
+            if (station.phg_direction) phg.push(station.phg_direction);
+            metric("PHG", phg.join(", "), svg('<path d="M12 12 8 21h8l-4-9M9 17h6"/><circle cx="12" cy="8" r="2"/><path d="M7 4a6 6 0 0 0 0 8M17 4a6 6 0 0 1 0 8"/>'));
         }
-        if (heardAt) {
-            lines.push(`<span><strong>${escapeHtml(station.activity_label || i18n.lastActivity)}:</strong> ${escapeHtml(heardAt)}</span>`);
+        if (Number.isFinite(station.qsy_frequency_mhz)) metric("QSY", `${station.qsy_frequency_mhz.toFixed(3)} MHz`, svg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="m6 8 11-5M12 12h6M12 16h6"/><circle cx="7" cy="14" r="2"/>'));
+        // Use the same outlined pictograms as APRSBoxlite for common readings.
+        const metricIconPaths = {
+            "navigation-outline.svg": '<path d="m12 3 7 18-7-4-7 4 7-18Z"/>',
+            "speedometer.svg": '<path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/><circle cx="12" cy="14" r="1"/>',
+            "arrow-up.svg": '<path d="m3 19 7-12 4 7 2-3 5 8H3Z"/>',
+            "thermometer.svg": '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM12 9v8"/>',
+            "water-percent.svg": '<path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11Z"/>',
+            "gauge.svg": '<circle cx="12" cy="12" r="9"/><path d="m12 12 4-4M8 16h8"/>',
+            "weather-windy.svg": '<path d="M3 8h12c4 0 4-5 1-5-1 0-2 1-2 2M2 12h17c4 0 4 5 1 5-1 0-2-1-2-2M4 16h8c3 0 3 5 0 5-1 0-2-1-2-2"/>',
+            "weather-windy-variant.svg": '<path d="M3 8h12c4 0 4-5 1-5-1 0-2 1-2 2M2 12h17c4 0 4 5 1 5-1 0-2-1-2-2M4 16h8"/>',
+        };
+        for (const item of station.data || []) {
+            if (!item || !item.label || !item.value) continue;
+            const includedInPhg = Number.isFinite(station.phg_power_w)
+                && ["phg_power_w", "phg_height_ft", "phg_gain_dbi", "phg_direction"].includes(item.key);
+            const includedInQsy = Number.isFinite(station.qsy_frequency_mhz) && item.key === "qsy_frequency_mhz";
+            if (includedInPhg || includedInQsy) continue;
+            const icon = metricIconPaths[item.icon] ? svg(metricIconPaths[item.icon])
+                : item.icon ? `<img src="${escapeHtml(staticRoot + "icons/" + item.icon)}" alt="">` : "◈";
+            metric(item.label, item.value, icon);
         }
-        if (heardAge) {
-            lines.push(`<span><strong>${escapeHtml(station.activity_age_label || i18n.age)}:</strong> ${escapeHtml(heardAge)}</span>`);
-        }
-        if (station.source) {
-            lines.push(`<span><strong>${escapeHtml(i18n.source)}:</strong> ${escapeHtml(station.source)}</span>`);
-        }
-        if (station.path) {
-            lines.push(`<span><strong>${escapeHtml(i18n.path)}:</strong> ${escapeHtml(station.path)}</span>`);
-        }
-        if (Number.isFinite(station.distance_km)) {
-            lines.push(`<span><strong>${escapeHtml(i18n.distance)}:</strong> ${escapeHtml(formatDistance(station.distance_km))}</span>`);
-        }
-        if (station.comment) {
-            lines.push(`<span><strong>${escapeHtml(i18n.comment)}:</strong> ${escapeHtml(station.comment)}</span>`);
-        }
-        if (Number.isFinite(station.altitude)) {
-            lines.push(`<span><strong>${escapeHtml(i18n.altitude)}:</strong> ${escapeHtml(`${station.altitude} m`)}</span>`);
-        }
-        const decodedData = renderDecodedData(station.data);
-        if (decodedData) {
-            lines.push(`<div class="map-station-tooltip-data-section">${decodedData}</div>`);
-        }
-        return `<div class="map-station-tooltip">${lines.join("")}</div>`;
+        const rfDate = parseUtcDate(station.last_heard_rf_at);
+        const rfTime = rfDate === null ? NaN : rfDate.getTime();
+        const recentRf = Number.isFinite(rfTime) && Date.now() - rfTime < 3600000;
+        const latestIsRf = recentRf && station.last_heard_at === station.last_heard_rf_at;
+        const relayed = String(station.path || "").split(",").some((part) => part.trim().endsWith("*"));
+        const badge = recentRf ? (latestIsRf ? (relayed ? i18n.rfViaDigi : i18n.rfDirect) : "RF")
+            : (station.last_seen_aprsis_at ? i18n.aprsisOnly : "");
+        const badgeClass = recentRf ? (latestIsRf && relayed ? "relayed" : "direct") : "internet";
+        const messageHref = `${rootPath}/messages?callsign=${encodeURIComponent(callsign)}`;
+        const entityLabel = ({stationary: i18n.stationBeacon, mobile: i18n.mobileStation,
+            object: i18n.aprsObject, item: i18n.aprsItem})[station.entity_class] || "";
+        return `<div class="map-station-popup"><div class="map-popup-header"><span class="map-popup-symbol"><img src="${escapeHtml(iconPath)}" alt=""></span><div><strong>${escapeHtml(callsign)}</strong><span class="map-popup-type">${escapeHtml(entityLabel)}</span></div>${badge ? `<span class="map-popup-rf is-${badgeClass}">${escapeHtml(badge)}</span>` : ""}</div>${metrics.length ? `<div class="map-popup-highlights">${metrics.join("")}</div>` : ""}<dl class="map-station-fields">${rows.join("")}</dl><div class="map-station-actions"><a class="map-popup-message" href="${escapeHtml(messageHref)}">${escapeHtml(i18n.sendMessage)}</a>${detailHref ? `<a href="${escapeHtml(detailHref)}">${escapeHtml(i18n.viewDetails)}</a>` : ""}</div></div>`;
     }
 
     function resolveSymbolOverlay(symbolTable) {
@@ -2135,9 +2213,8 @@
         spiderfier.legColors.usual = "#7a8a94";
         spiderfier.legColors.highlighted = "#f59e0b";
         spiderfier.addListener("click", function (marker) {
-            const station = marker && marker.aprsStation;
-            if (station && station.detail_href) {
-                window.location.href = station.detail_href;
+            if (marker && !markerSpiderfyHoverEnabled) {
+                openStationPopup(marker);
             }
         });
         spiderfier.addListener("spiderfy", function (markers) {
@@ -2419,6 +2496,7 @@
             iconSize: aprsIconSize,
             iconAnchor: aprsIconAnchor,
             tooltipAnchor: [0, -10],
+            popupAnchor: [0, -10],
         });
     }
 
@@ -2441,6 +2519,18 @@
         { hueShift: 6, saturationShift: -5, lightnessShift: 7 },
         { hueShift: -7, saturationShift: 5, lightnessShift: -6 },
     ]);
+    // These bright hues deliberately avoid the dominant road, water, and
+    // vegetation colors used by common map tiles. A dark halo keeps them
+    // legible on both light and dark map themes.
+    const trackColorPalette = Object.freeze([
+        "#ff2da3", "#00d7ff", "#a77bff", "#ff7a00",
+        "#f7e600", "#00e6b8", "#ff5c7c", "#6acaff",
+        "#d946ef", "#ffad1f", "#22e8d1", "#ff4fb8",
+        "#8f7cff", "#ff8755", "#34cfff", "#ec5cff",
+        "#ffe15b", "#4bf0be", "#ff76ad", "#b794ff",
+        "#00b7eb", "#ff9d3d", "#e91e9b", "#62e9ff",
+    ]);
+    const trackColorAssignmentsByKey = new Map();
 
     function clampNumber(value, minValue, maxValue) {
         return Math.max(minValue, Math.min(maxValue, value));
@@ -2465,6 +2555,58 @@
         const saturation = clampNumber(base.saturation + variant.saturationShift, 86, 100);
         const lightness = clampNumber(base.lightness + variant.lightnessShift, 44, 72);
         return `hsl(${hue} ${saturation}% ${lightness}%)`;
+    }
+
+    function assignDistinctTrackColors(tracks) {
+        const visibleKeys = Array.from(new Set(
+            (tracks || [])
+                .filter((track) => (track.points || []).filter((point) => (
+                    Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+                )).length >= 2)
+                .map((track) => String(track.display_callsign || "").trim())
+                .filter((key) => Boolean(key))
+        )).sort((left, right) => left.localeCompare(right));
+        const visibleKeySet = new Set(visibleKeys);
+        const usedColorIndexes = new Set();
+
+        for (const [key, colorIndex] of trackColorAssignmentsByKey.entries()) {
+            if (!visibleKeySet.has(key) || usedColorIndexes.has(colorIndex)) {
+                trackColorAssignmentsByKey.delete(key);
+                continue;
+            }
+            usedColorIndexes.add(colorIndex);
+        }
+
+        for (const key of visibleKeys) {
+            if (trackColorAssignmentsByKey.has(key)) {
+                continue;
+            }
+            const preferredIndex = hashCallsign(key) % trackColorPalette.length;
+            let colorIndex = preferredIndex;
+            let foundPaletteColor = false;
+            for (let attempt = 0; attempt < trackColorPalette.length; attempt += 1) {
+                const candidate = (preferredIndex + attempt) % trackColorPalette.length;
+                if (!usedColorIndexes.has(candidate)) {
+                    colorIndex = candidate;
+                    foundPaletteColor = true;
+                    break;
+                }
+            }
+            if (!foundPaletteColor) {
+                colorIndex = trackColorPalette.length + usedColorIndexes.size;
+            }
+            usedColorIndexes.add(colorIndex);
+            trackColorAssignmentsByKey.set(key, colorIndex);
+        }
+    }
+
+    function trackColorForKey(key) {
+        const colorIndex = trackColorAssignmentsByKey.get(key);
+        if (!Number.isInteger(colorIndex) || colorIndex < trackColorPalette.length) {
+            return trackColorPalette[Number.isInteger(colorIndex) ? colorIndex : 0];
+        }
+        const hue = (colorIndex * 137.508) % 360;
+        return `hsl(${hue} 100% 62%)`;
     }
 
     function overlayContrastColor() {
@@ -2624,9 +2766,10 @@
             String(station.comment || ""),
             Number.isFinite(station.altitude) ? String(station.altitude) : "",
             Array.isArray(station.data)
-                ? station.data.map((item) => `${item.label || ""}:${item.value || ""}:${item.icon || ""}`).join(";")
+                ? station.data.map((item) => `${item.key || ""}:${item.label || ""}:${item.value || ""}:${item.icon || ""}`).join(";")
                 : "",
             String(station.aprs_device_short || ""),
+            JSON.stringify([station.status_text, station.aprs_device, station.last_heard_rf_at, station.phg_power_w, station.phg_height_ft, station.phg_gain_dbi, station.phg_direction, station.qsy_frequency_mhz, station.destination, station.entity_class]),
         ].join("|");
     }
 
@@ -2642,40 +2785,51 @@
         ].join("|");
     }
 
-    function trackSignature(track) {
+    function trackSignature(track, trackColor) {
         return [
             String(track.display_callsign || ""),
             String(currentThemeName()),
+            String(trackColor || ""),
             (track.points || []).map((point) => (
                 `${point.interface_id || ""}:${point.latitude}:${point.longitude}:${point.heard_at || ""}`
             )).join(";"),
         ].join("|");
     }
 
+    function stationPopupDimensions() {
+        const availableWidth = Math.max(1, map.getSize().x - 50);
+        return {
+            minWidth: Math.min(320, availableWidth),
+            maxWidth: Math.min(420, availableWidth),
+            maxHeight: Math.max(1, map.getSize().y - 90),
+        };
+    }
+
+    function openStationPopup(marker) {
+        const popup = marker.getPopup();
+        if (!popup) return;
+        Object.assign(popup.options, stationPopupDimensions());
+        marker.openPopup();
+    }
+
     function syncMarkerInteractions(marker, station, tooltipContent) {
-        if (marker.getTooltip()) {
-            marker.setTooltipContent(tooltipContent);
-        } else {
-            marker.bindTooltip(tooltipContent, {
-                direction: "top",
-                className: "aprs-tooltip",
-                opacity: 0.96,
-                sticky: true,
-            });
+        if (marker.getPopup()) {
+            marker.setPopupContent(tooltipContent);
+            return;
         }
-        if (marker.aprsboxClickHandler) {
-            marker.off("click", marker.aprsboxClickHandler);
-            delete marker.aprsboxClickHandler;
-        }
-        if (station.detail_href) {
-            marker.aprsboxClickHandler = function () {
-                if (markerSpiderfierActive && !markerSpiderfyHoverEnabled) {
-                    return;
-                }
-                window.location.href = station.detail_href;
-            };
-            marker.on("click", marker.aprsboxClickHandler);
-        }
+        // OMS handles clicks itself when hover-spiderfying is unavailable.
+        // Bind a popup without Leaflet's automatic click handler so a click
+        // that expands overlapping markers does not also open a popup.
+        marker.bindPopup(tooltipContent, {
+            className: "map-station-popup-container",
+            ...stationPopupDimensions(),
+            autoPanPadding: [12, 12],
+        });
+        marker.off("click", marker._openPopup, marker);
+        marker.on("click", function () {
+            if (markerSpiderfierActive && !markerSpiderfyHoverEnabled) return;
+            openStationPopup(marker);
+        });
     }
 
     function removeMissingLayerRecords(recordsByKey, layerGroup, nextKeys, beforeRemove = null) {
@@ -2691,7 +2845,7 @@
         }
     }
 
-    function buildTrackLayer(track) {
+    function buildTrackLayer(track, trackColor) {
         const group = window.L.layerGroup();
         const points = (track.points || []).filter((point) => (
             Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
@@ -2699,7 +2853,6 @@
         if (points.length < 2) {
             return group;
         }
-        const trackColor = colorForCallsign(track.display_callsign || "");
         const haloPolyline = window.L.polyline(
             points.map((point) => ([point.latitude, point.longitude])),
             {
@@ -2792,7 +2945,8 @@
         if (!existing) {
             const marker = window.L.marker([station.latitude, station.longitude], {
                 icon: buildStationIcon(station),
-                keyboard: false,
+                keyboard: true,
+                riseOnHover: true,
             });
             marker.aprsStation = station;
             syncMarkerInteractions(marker, station, nextTooltipContent);
@@ -2930,6 +3084,7 @@
     function reconcileTracks(mobileTracks) {
         const nextKeys = new Set();
         if (tracksVisible) {
+            assignDistinctTrackColors(mobileTracks);
             for (const track of mobileTracks || []) {
                 const points = (track.points || []).filter((point) => (
                     Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
@@ -2942,7 +3097,8 @@
                     continue;
                 }
                 nextKeys.add(key);
-                const nextTrackSignature = trackSignature(track);
+                const trackColor = trackColorForKey(key);
+                const nextTrackSignature = trackSignature(track, trackColor);
                 const existing = trackLayersByKey.get(key);
                 if (existing && existing.signature === nextTrackSignature) {
                     continue;
@@ -2951,7 +3107,7 @@
                     trackLayerGroup.removeLayer(existing.layer);
                     trackLayersByKey.delete(key);
                 }
-                const layer = buildTrackLayer(track);
+                const layer = buildTrackLayer(track, trackColor);
                 trackLayerGroup.addLayer(layer);
                 trackLayersByKey.set(key, {
                     layer,
@@ -3193,6 +3349,11 @@
         persistView();
     });
     map.on("resize", function () {
+        const popup = map._popup;
+        if (popup && popup.options.className === "map-station-popup-container") {
+            Object.assign(popup.options, stationPopupDimensions());
+            popup.update();
+        }
         anchorRulerToFrameIfIdle();
         renderMaidenheadGrid();
         syncStatus();

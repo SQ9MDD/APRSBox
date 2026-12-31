@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.12.31.dev - 2026-12-31
+- `SSH-Konsole`: eine einfache schreibgeschützte Textkonsole für root zeigt Dienststatus, letzte Nachrichten, Stationen und empfangene Frames, ohne Daten zu ändern. Installer und Updater installieren sie als `/opt/aprsbox/aprsboxcli`.
+
+## 1.12.30.dev - 2026-12-01
+- `Karte / Stationen`: Ein Klick auf eine Markierung öffnet ein Informationsfenster im Stil von APRSBoxlite mit Stationsdaten, Empfangsstatus sowie Aktionen für Nachrichten und Details. Gruppierung und Trennung überlappender Markierungen bleiben erhalten.
+
+## 1.12.29.dev - 2026-10-17
+- `Web / IPv6`: Die HTTP- und HTTPS-Oberfläche lauscht auf IPv4 und IPv6, wenn IPv6 verfügbar ist; andernfalls verwendet sie weiterhin IPv4. Dies gilt für systemd-/OpenRC-Installationen und den Docker-Container.
+- `HTTPS / Weiterleitung`: Der Dienst auf Port 80 nimmt IPv4- und IPv6-Verbindungen an und erhält IPv6-Adressen in eckigen Klammern im `Location`-Header korrekt bei.
+
+## 1.12.28.dev - 2026-10-15
+- `Benachrichtigungen / Telegram`: Checkbox `Nur IPv4 verwenden` pro Transport hinzugefügt. Standardmäßig deaktiviert; bei Aktivierung verwenden Tests und Benachrichtigungen IPv4, um Timeouts bei gestörter HTTPS-Verbindung über IPv6 zu umgehen. Die TLS-Zertifikatsprüfung bleibt aktiv.
+- `Benachrichtigungen / Diagnose`: Verbindungsfehler zeigen jetzt die DNS-/TLS-Ursache oder das Zeitlimit statt nur `Request failed`; URLs und Bot-Tokens werden in Fehlerdetails maskiert.
+- `Konfiguration`: die IPv4-Einstellung wird in der Datenbank und in Konfigurationssicherungen gespeichert; die Migration bestehender Datenbanken und der Import älterer Sicherungen behalten die standardmäßige Protokollauswahl bei.
+
+## 1.12.27.dev - 2026-10-11
+- `APRS-IS / Wiederverbindung`: Der Client setzt den Betrieb nach einem unerwarteten Laufzeitfehler fort; ein Timeout beim Senden der Anmeldung verhindert, dass ein blockierter Socket weitere Versuche aufhält.
+
+## 1.12.26.dev - 2026-09-16
+- `Stationen / letzte Aktivität`: Die relative Aktivitätszeit verwendet jetzt auch nach der automatischen Tabellenaktualisierung die aktive GUI-Sprache; die englische Oberfläche zeigt nun beispielsweise `Just now` und `12 minutes ago` statt polnischer Texte.
+
+## 1.12.25.dev - 2026-09-15
+- `Packet Routing / APRS-IS → RF`: beim Speichern, Aktivieren, Löschen oder Umsortieren eines Flows wird der Routing-Snapshot im separaten Prozess `aprsbox-core` jetzt sofort neu geladen. Änderungen an Rufzeichen und Radius werden ohne Dienstneustart wirksam, statt weiterhin eine veraltete leere Konfiguration zu verwenden.
+
+## 1.12.24.dev - 2026-09-14
+- `Bandbedingungen`: die Referenz berücksichtigt alle vorherigen Stunden; W4–W5 erfordern bestätigten Direktempfang, sodass einzelne Frames und über Digipeater empfangener Verkehr die Bewertung nicht mehr erhöhen.
+
+## 1.12.23.dev - 2026-09-06
+- `Objekte`: kompakte Liste mit aufklappbaren Ordnern, schneller Aktivierung/Deaktivierung und Gruppenfeld mit Autovervollständigung hinzugefügt.
+- `Bulletins`: entsprechende Ordner und ein separates Feld `Ordner` hinzugefügt; die protokollbezogene `APRS-Gruppe` behält ihre bisherige Bedeutung.
+
+## 1.12.21.dev - 2026-09-05
+- `Dashboard / geschätzte APRS-RF-Kanalauslastung`: ein separates Diagramm zeigt die geschätzte AX.25-Sendezeit je RF-Schnittstelle. Es verwendet denselben Zeitraum, dieselben Buckets und denselben Zoom wie die Aktivitätsdiagramme, zeigt die Diagnosezustände `normal` (<20%), `busy` (20–<40%) und `congested` (≥40%) und kennzeichnet das Ergebnis klar als Schätzung aus dekodiertem APRS-Verkehr, nicht als DCD- oder physische Kanalmessung.
+- `Schnittstellen / RF-Bitrate`: serielle und TCP-KISS-Schnittstellen verwenden die feste RF-Modembitrate `1200 bit/s`, getrennt von der UART-Baudrate. Die Sendezeit nutzt verfügbare rohe AX.25-Längen, berücksichtigt FCS, Flags und eine deterministische HDLC-Bit-Stuffing-Näherung, aber kein KISS-Framing sowie keine unbekannte TXDELAY/Präambel. Die Bitrate wird absichtlich nicht im Schnittstellenformular angezeigt; unvollständige Historie wird als nicht verfügbare Messung angezeigt, nicht als falsche Null.
+- `Statistiken / Leistung`: die Sendezeit wird ausschließlich im vorhandenen Aggregator für geschlossene Buckets berechnet; RX-, DigiFlow-, RF-TX- und APRS-IS-Pfade bleiben unverändert. Ein automatisches Backfill der Verkehrshistorie findet nicht statt.
+
+## 1.12.20.dev - 2026-09-04
+- `Karte / Stationsbeschriftungen`: Bei Zoom `10` und kleiner blendet die Karte die Rufzeichen neben Stationsmarkern aus; APRS-Symbole und Hover-Details bleiben sichtbar. Der Schwellenwert ist eine globale Einstellung und kann über ein kompaktes Feld in den globalen Einstellungen geändert werden; der Standardwert ist `10`.
+- `Karte / Stationsspuren`: Gleichzeitig sichtbare Spuren erhalten jetzt unterschiedliche, kontrastreiche Farben aus einer Palette, die die vorherrschenden Straßen-, Wasser- und Vegetationsfarben üblicher Kartenkacheln vermeidet. Eine Spur behält ihre Farbe beim Aktualisieren.
+
+## 1.12.19.dev - 2026-09-04
+- `Dashboard / Installationszustand`: Die Kachel „APRSBox-Leistung“ bewertet nun die laufende Installation statt nur der letzten DIGI-Übertragungen. Sie funktioniert auch bei inaktiven Funkschnittstellen und verwendet die P95-Reaktionszeit von APRSBox über fünf Minuten, aktuelle Warteschlangenlast sowie aktuelle Überläufe oder verworfene Frames. Die Schwellenwerte sind für kleine Hosts abgestimmt: 46 ms ergeben 4/5, 132–191 ms ergeben 3/5.
+- `Installer und Updater`: `uvloop` und `httptools` sind optionale Beschleuniger, die ausschließlich aus fertigen Wheels installiert werden. Fehlt ein kompatibles Wheel, wird die Installation oder Aktualisierung nicht mehr blockiert; Uvicorn nutzt dann Standard-`asyncio` und `h11` ohne Kompilierung aus dem Quellcode. Fehlen grundlegende Systemwerkzeuge, installiert der Updater sie mit `apt-get update` und `apt-get install` oder `apk add`, ohne ein vollständiges System-Upgrade auszuführen.
+
+## 1.12.17.dev - 2026-09-02
+- `Packet Routing / RF TX / Leistung`: Der DIGI-RF-Worker verwendet jetzt den vorhandenen Snapshot der Modemkonfiguration, statt SQLite für jeden Frame zu lesen. Nach erfolgreichem Senden wird der Verkehrsverlauf asynchron außerhalb des kritischen TX-Pfads gespeichert; die Speicherung beim kontrollierten Herunterfahren und die Fehlerbehandlung bleiben erhalten. Die DigiFlow-Meldung beim Einreihen eines Frames hat nun die Stufe `DEBUG`, und die Wartung läuft alle 5 statt alle 30 Sekunden, was die SQLite-Konkurrenz auf schwächerer Hardware verringert.
+
 ## 1.12.15.dev - 2026-09-01
 - `Stabile Version`: Die Leistungsverbesserungen für RX, DigiFlow und Radar aus dem aktuellen Entwicklungszyklus wurden in den stabilen Kanal übernommen.
 - `RX / Leistung`: aufwendige Persistenz- und Projektionsarbeiten wurden vom Echtzeitpfad von DigiFlow getrennt und in eine begrenzte, geordnete Side-Effect-Warteschlange mit kontrolliertem Herunterfahren sowie Metriken für Latenz, Überlauf und einzelne Verarbeitungsschritte verschoben.

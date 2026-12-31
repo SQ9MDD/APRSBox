@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.12.31.dev - 31.12.2026
+- `Konsola SSH`: dodano prostą konsolę tekstową tylko do odczytu dla roota. Pokazuje status usług, ostatnie wiadomości, stacje i odebrane ramki bez zmieniania danych. Instalator i aktualizator instalują ją jako `/opt/aprsbox/aprsboxcli`.
+
+## 1.12.30.dev - 01.12.2026
+- `Mapa / stacje`: kliknięcie znacznika otwiera okno informacji wzorowane na APRSBoxlite, z danymi stacji, statusem odbioru oraz przyciskami wiadomości i szczegółów. Zachowano grupowanie i rozdzielanie nakładających się znaczników.
+
+## 1.12.29.dev - 17.10.2026
+- `Web / IPv6`: panel HTTP i HTTPS nasłuchuje na IPv4 i IPv6, gdy IPv6 jest dostępne w systemie; w przeciwnym razie pozostaje przy IPv4. Zmiana obejmuje instalacje systemd/OpenRC i kontener Docker.
+- `HTTPS / przekierowanie`: usługa na porcie 80 przyjmuje połączenia IPv4 i IPv6 oraz poprawnie zachowuje adres IPv6 w nawiasach kwadratowych w nagłówku `Location`.
+
+## 1.12.28.dev - 15.10.2026
+- `Powiadomienia / Telegram`: dodano checkbox `Używaj tylko IPv4` w konfiguracji każdego transportu. Opcja jest domyślnie wyłączona; po jej włączeniu testy i powiadomienia korzystają z IPv4, co pozwala ominąć timeouty przy niedziałającym połączeniu HTTPS przez IPv6. Zachowano weryfikację certyfikatów TLS.
+- `Powiadomienia / diagnostyka`: błędy połączenia pokazują przyczynę DNS/TLS lub limit czasu zamiast samego `Request failed`; adresy URL i tokeny bota są maskowane w szczegółach błędu.
+- `Konfiguracja`: ustawienie IPv4 jest zapisywane w bazie i kopiach konfiguracji; migracja istniejących baz i import starszych kopii zachowują domyślny wybór protokołu.
+
+## 1.12.27.dev - 11.10.2026
+- `APRS-IS / ponowne łączenie`: klient wznawia pracę po nieoczekiwanym błędzie, a limit czasu wysyłania logowania zapobiega blokowaniu kolejnych prób.
+
+## 1.12.26.dev - 16.09.2026
+- `Stacje / ostatnia aktywność`: względny czas aktywności korzysta z aktywnego języka GUI także po automatycznym odświeżeniu tabeli; angielska wersja pokazuje teraz m.in. `Just now` oraz `12 minutes ago` zamiast polskich opisów.
+
+## 1.12.25.dev - 15.09.2026
+- `Packet Routing / APRS-IS → RF`: zapis, włączenie, usunięcie lub zmiana kolejności flow natychmiast przeładowuje snapshot routingu w osobnym procesie `aprsbox-core`. Zmiany listy znaków i promienia działają bez restartu usług i nie korzystają już ze starej, pustej konfiguracji.
+
+## 1.12.24.dev - 14.09.2026
+- `Warunki pasma`: baza odniesienia uwzględnia wszystkie poprzednie godziny, a W4–W5 wymagają potwierdzonych odbiorów bezpośrednich, dzięki czemu pojedyncze ramki i odbiory przez digi nie zawyżają oceny.
+
+## 1.12.23.dev - 06.09.2026
+- `Obiekty`: dodano kompaktową listę z rozwijanymi folderami, szybką aktywacją/dezaktywacją oraz polem grupy z podpowiedziami.
+- `Biuletyny`: dodano analogiczne foldery i osobne pole `Folder`; protokołowa `Grupa APRS` zachowuje dotychczasowe znaczenie.
+
+## 1.12.21.dev - 05.09.2026
+- `Panel główny / szacowane obciążenie kanału APRS RF`: dodano osobny wykres obciążenia kanału oparty na szacowanym czasie transmisji AX.25 dla każdego interfejsu RF. Używa tego samego zakresu czasu, bucketów i zoomu co wykresy aktywności; pokazuje stany diagnostyczne `normal` (<20%), `busy` (20–<40%) i `congested` (≥40%) oraz jasno zaznacza, że jest to estymacja z dekodowanego ruchu APRS, a nie pomiar DCD ani fizycznego wykorzystania kanału.
+- `Interfejsy / prędkość RF`: interfejsy KISS serial i TCP używają stałej domyślnej prędkości modemu RF `1200 bit/s`, niezależnej od prędkości UART. Airtime korzysta z długości raw AX.25, gdy jest dostępna, uwzględnia FCS, flagi oraz deterministyczne przybliżenie bit stuffing HDLC, a pomija framing KISS i nieznane TXDELAY/preambułę. Prędkość celowo nie jest widoczna w formularzu interfejsu; niepełna historia jest pokazywana jako brak danych, nie fałszywe zero.
+- `Statystyki / wydajność`: airtime jest liczony wyłącznie przez istniejący agregator zamkniętych bucketów; ścieżki RX, DigiFlow, RF TX i APRS-IS pozostają bez zmian. Nie uruchamiamy automatycznego backfillu historii ruchu.
+
+## 1.12.20.dev - 04.09.2026
+- `Mapa / etykiety stacji`: przy zoomie `10` i mniejszym mapa ukrywa callsigny przy znacznikach, pozostawiając widoczne ikony APRS oraz podpowiedzi. Próg jest globalnym ustawieniem i można go zmienić w kompaktowym polu Ustawień globalnych; wartość domyślna to `10`.
+- `Mapa / ślady stacji`: jednocześnie widoczne ślady dostają teraz różne, kontrastowe kolory z palety niezdominowanej przez typowe barwy dróg, wody i roślinności na mapach. Kolor pozostaje stabilny podczas odświeżania śladu.
+
+## 1.12.19.dev - 04.09.2026
+- `Panel główny / kondycja instalacji`: kafelek Wydajność APRSBox ocenia teraz całą działającą instalację, a nie tylko ostatnie transmisje DIGI. Pomiar działa także przy nieaktywnych interfejsach, wykorzystuje pięciominutowe P95 czasu reakcji APRSBox, bieżące obciążenie kolejek oraz świeże przepełnienia i odrzucone ramki. Progi dostrojono dla małych hostów: 46 ms daje 4/5, a 132–191 ms 3/5.
+- `Instalator i aktualizator`: `uvloop` i `httptools` są opcjonalnymi akceleratorami instalowanymi wyłącznie z gotowych wheel'i. Brak kompatybilnego wheel'a nie blokuje już instalacji ani aktualizacji — Uvicorn używa wtedy standardowych `asyncio` i `h11`, bez kompilacji ze źródeł. Updater w razie braku podstawowych narzędzi systemowych doinstalowuje je przez `apt-get update` i `apt-get install` albo `apk add`, bez wykonywania aktualizacji całego systemu.
+
+## 1.12.17.dev - 02.09.2026
+- `Packet Routing / RF TX / wydajność`: worker DIGI RF korzysta teraz z istniejącego snapshotu konfiguracji modemów zamiast odczytu SQLite dla każdej ramki. Po udanym wysłaniu zapis historii ruchu odbywa się asynchronicznie poza krytyczną ścieżką TX, z zachowaniem zapisu przy kontrolowanym zamknięciu i obsługi błędów. Komunikat kolejkowania ramki DigiFlow ma poziom `DEBUG`, a maintenance uruchamia się co 5 minut zamiast co 30 sekund, co ogranicza konkurencję o SQLite na słabszych CPU.
+
 ## 1.12.15.dev - 01.09.2026
 - `Wydanie stabilne`: zmiany wydajnościowe RX, DigiFlow i radaru z bieżącego cyklu deweloperskiego zostały przeniesione do kanału stabilnego.
 - `RX / wydajność`: ciężkie operacje persistence i projekcji zostały odpięte od realtime DigiFlow i przeniesione do ograniczonej, uporządkowanej kolejki side-effectów z kontrolowanym shutdownem oraz metrykami opóźnień, przepełnień i czasów poszczególnych etapów.

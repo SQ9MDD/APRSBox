@@ -133,6 +133,25 @@ class FakeRfTxDispatcher:
 
 
 class DigiFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rf_hot_path_snapshot_excludes_viscous_delay_samples(self) -> None:
+        with temporary_database():
+            runtime = DigiFlowRuntimeService()
+            runtime._record_rf_digi_hot_path(
+                {"source_kind": "receiver_rf", "rx_received_monotonic": time.monotonic() - 0.02},
+                viscous_delay_seconds=0,
+                sent=True,
+            )
+            runtime._record_rf_digi_hot_path(
+                {"source_kind": "receiver_rf", "rx_received_monotonic": time.monotonic() - 1.0},
+                viscous_delay_seconds=1.0,
+                sent=True,
+            )
+
+            snapshot = runtime.latency_snapshot()["rf_digi_hot_path_ms"]
+
+        self.assertEqual(snapshot["sample_count"], 1)
+        self.assertGreater(float(snapshot["p99_ms"] or 0), 0)
+
     async def test_rx_to_log_only_records_runtime_log(self) -> None:
         with temporary_database():
             flow_id = create_flow(
@@ -1844,7 +1863,9 @@ class DigiFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 await runtime.stop()
 
             self.assertGreaterEqual(int(lag["count"]), 1)
+            self.assertGreaterEqual(int(lag["sample_count"]), 1)
             self.assertGreaterEqual(float(lag["max_ms"]), 0.0)
+            self.assertIsNotNone(lag["p95_ms"])
 
     async def test_runtime_routing_snapshot_avoids_sqlite_reads_per_frame(self) -> None:
         with temporary_database():
@@ -1874,6 +1895,23 @@ class DigiFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
                         )
                     await runtime.wait_until_idle()
                     sqlite_loader.assert_not_called()
+            finally:
+                await runtime.stop()
+
+    async def test_enqueued_frames_do_not_write_info_event_logs(self) -> None:
+        with temporary_database():
+            runtime = DigiFlowRuntimeService()
+            try:
+                result = runtime.enqueue_tnc2_frame(
+                    source_kind="receiver_rf",
+                    source_ref="TNC-1",
+                    raw_payload="SP8ABC>APRS:>Queued without an INFO event log",
+                )
+                self.assertTrue(result["accepted"])
+                rows = fetch_all(
+                    "SELECT level, message FROM event_logs WHERE category = 'digi_flow_runtime'"
+                )
+                self.assertFalse(any("Enqueued DIGI Flow frame" in str(row["message"]) for row in rows))
             finally:
                 await runtime.stop()
 

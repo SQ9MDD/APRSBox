@@ -81,6 +81,7 @@ from app.services.content import (
     traffic_snapshot as get_traffic_snapshot,
     safe_create_section_row,
     set_modem_enabled,
+    set_object_enabled,
     safe_update_section_row,
 )
 from app.services.tx_scope import ALL_ACTIVE_INTERFACE_OPTION_VALUE, INTERNAL_TX_INTERFACE_OPTION_VALUE
@@ -183,7 +184,12 @@ from app.services.aprs_device_identification import (
     get_aprs_device_identification_status,
     refresh_aprs_device_identification_cache,
 )
-from app.services.core_client import restart_core_traffic_monitor
+from app.services.core_client import (
+    get_core_digi_flow_latency_snapshot,
+    reload_core_digi_flow_routing,
+    restart_core_traffic_monitor,
+)
+from app.services.digi_performance import evaluate_digi_performance
 from app.services.radio_activity import (
     get_dashboard_radio_activity,
     get_traffic_direct_heard_statistics,
@@ -211,13 +217,16 @@ from app.services.map_service import (
     DEFAULT_COVERAGE_FILL_OPACITY_PERCENT,
     DEFAULT_MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_PX,
     DEFAULT_MAP_MARKER_SPIDERFY_ZOOM_LEVELS,
+    DEFAULT_MAP_STATION_LABEL_HIDE_AT_ZOOM,
     MAP_MARKER_SPIDERFY_ENABLED_SETTING_KEY,
     MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY,
     MAP_MARKER_SPIDERFY_ZOOM_LEVELS_SETTING_KEY,
+    MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY,
     get_map_marker_clustering_enabled,
     get_map_marker_spiderfy_enabled,
     get_map_marker_spiderfy_nearby_distance_px,
     get_map_marker_spiderfy_zoom_levels,
+    get_map_station_label_hide_at_zoom,
     get_map_source,
     list_map_sources,
     get_coverage_fill_opacity_percent,
@@ -237,6 +246,7 @@ from app.services.map_service import (
     normalize_coverage_fill_opacity_percent,
     normalize_map_marker_spiderfy_nearby_distance_px,
     normalize_map_marker_spiderfy_zoom_levels,
+    normalize_map_station_label_hide_at_zoom,
     save_map_marker_clustering_enabled,
 )
 from app.services.map_station_state import read_map_station_rf_snapshots, read_map_station_state
@@ -396,6 +406,7 @@ def _section_template_context(
     form_data: dict[str, object] | None = None,
     initial_modem_type: str | None = None,
     edit_id: int | None = None,
+    object_group: str | None = None,
 ) -> dict:
     with connection_scope():
         return _section_template_context_scoped(
@@ -408,6 +419,7 @@ def _section_template_context(
             form_data=form_data,
             initial_modem_type=initial_modem_type,
             edit_id=edit_id,
+            object_group=object_group,
         )
 
 
@@ -422,6 +434,7 @@ def _section_template_context_scoped(
     form_data: dict[str, object] | None = None,
     initial_modem_type: str | None = None,
     edit_id: int | None = None,
+    object_group: str | None = None,
 ) -> dict:
     definition = SECTION_DEFINITIONS[slug]
     station_settings = None
@@ -452,6 +465,74 @@ def _section_template_context_scoped(
         symbol_set=symbol_set,
         translator=translator,
     )
+    object_groups: list[dict[str, object]] = []
+    object_tree_rows: list[dict[str, object]] = []
+    bulletin_groups: list[dict[str, object]] = []
+    bulletin_tree_rows: list[dict[str, object]] = []
+    if slug == "objects":
+        grouped_rows: dict[str, list[dict[str, object]]] = {}
+        root_rows: list[dict[str, object]] = []
+        for row in rows:
+            group_name = str(row.get("group_name") or "").strip()
+            if group_name:
+                grouped_rows.setdefault(group_name, []).append(row)
+            else:
+                root_rows.append(row)
+        object_groups = [
+            {"name": name, "count": len(group_rows), "rows": group_rows}
+            for name, group_rows in sorted(grouped_rows.items(), key=lambda item: item[0].casefold())
+        ]
+        for group_index, group in enumerate(object_groups):
+            group_key = f"object-group-{group_index}"
+            group_rows = group["rows"]
+            object_tree_rows.append({"row_type": "group", "group_key": group_key, **group})
+            for group_row in group_rows:
+                object_tree_rows.append(
+                    {
+                        "row_type": "object",
+                        "tree_child": True,
+                        "group_key": group_key,
+                        **group_row,
+                    }
+                )
+        for root_row in root_rows:
+            object_tree_rows.append(
+                {
+                    "row_type": "object",
+                    "tree_child": False,
+                    **root_row,
+                }
+            )
+        rows = root_rows
+    elif slug == "bulletins":
+        grouped_rows: dict[str, list[dict[str, object]]] = {}
+        root_rows: list[dict[str, object]] = []
+        for row in rows:
+            folder_name = str(row.get("folder_name") or "").strip()
+            if folder_name:
+                grouped_rows.setdefault(folder_name, []).append(row)
+            else:
+                root_rows.append(row)
+        bulletin_groups = [
+            {"name": name, "count": len(group_rows), "rows": group_rows}
+            for name, group_rows in sorted(grouped_rows.items(), key=lambda item: item[0].casefold())
+        ]
+        for group_index, group in enumerate(bulletin_groups):
+            group_key = f"bulletin-group-{group_index}"
+            group_rows = group["rows"]
+            bulletin_tree_rows.append({"row_type": "group", "group_key": group_key, **group})
+            for group_row in group_rows:
+                bulletin_tree_rows.append(
+                    {
+                        "row_type": "bulletin",
+                        "tree_child": True,
+                        "group_key": group_key,
+                        **group_row,
+                    }
+                )
+        for root_row in root_rows:
+            bulletin_tree_rows.append({"row_type": "bulletin", "tree_child": False, **root_row})
+        rows = root_rows
     context = build_template_context(
         request,
         page_title=definition.title,
@@ -468,6 +549,13 @@ def _section_template_context_scoped(
         prefetched_app_language=app_language,
         prefetched_aprs_symbol_set=symbol_set,
         prefetched_map_config=map_config,
+        object_groups=object_groups,
+        object_tree_rows=object_tree_rows,
+        object_group="",
+        object_group_names=[str(group["name"]) for group in object_groups],
+        bulletin_groups=bulletin_groups,
+        bulletin_tree_rows=bulletin_tree_rows,
+        bulletin_folder_names=[str(group["name"]) for group in bulletin_groups],
     )
     if slug == "modems":
         aprsis_config = get_aprsis_config()
@@ -715,6 +803,18 @@ def _parse_digi_flow_form_payload(form_data: Any) -> dict[str, object]:
     }
 
 
+def _notify_core_digi_flow_routing_changed() -> None:
+    result = reload_core_digi_flow_routing()
+    if result.get("ok"):
+        return
+    log_event(
+        "WARNING",
+        "config",
+        "DIGI Flow configuration was saved, but aprsbox-core did not reload it: "
+        f"{result.get('error') or 'unknown error'}",
+    )
+
+
 def _digi_flow_editor_context(
     request: Request,
     current_user: UserIdentity,
@@ -903,6 +1003,7 @@ def _notification_transport_form_from_payload(payload: dict[str, Any], *, transp
         "secret_token": "",
         "bot_token": "",
         "chat_id": str(payload.get("chat_id") or ""),
+        "force_ipv4": bool(payload.get("force_ipv4")),
         "timeout_s": str(timeout_value) if timeout_value not in {None, ""} else "5",
     }
 
@@ -1076,6 +1177,7 @@ def _settings_page_context(
     map_marker_spiderfy_enabled = get_map_marker_spiderfy_enabled()
     map_marker_spiderfy_zoom_levels = get_map_marker_spiderfy_zoom_levels()
     map_marker_spiderfy_nearby_distance_px = get_map_marker_spiderfy_nearby_distance_px()
+    map_station_label_hide_at_zoom = get_map_station_label_hide_at_zoom()
     selected_update_channel = str(update_channels.get("selected_channel") or current_update_channel())
     stable_update_channel = str(update_channels.get("stable_channel") or request.app.state.settings.gui_update_branch)
     update_channel_options = [
@@ -1153,6 +1255,7 @@ def _settings_page_context(
         map_marker_spiderfy_enabled=map_marker_spiderfy_enabled,
         map_marker_spiderfy_zoom_levels=map_marker_spiderfy_zoom_levels,
         map_marker_spiderfy_nearby_distance_px=map_marker_spiderfy_nearby_distance_px,
+        map_station_label_hide_at_zoom=map_station_label_hide_at_zoom,
         database_vacuum_blocked=database_vacuum_blocked,
         database_maintenance_snapshot=db_maintenance_snapshot,
         database_path=str(db_maintenance_snapshot.get("database_path") or ""),
@@ -2090,6 +2193,7 @@ def settings_update_global(
     map_marker_spiderfy_enabled: str | None = Form(None),
     map_marker_spiderfy_zoom_levels: str = Form(str(DEFAULT_MAP_MARKER_SPIDERFY_ZOOM_LEVELS)),
     map_marker_spiderfy_nearby_distance_px: str = Form(str(DEFAULT_MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_PX)),
+    map_station_label_hide_at_zoom: str = Form(str(DEFAULT_MAP_STATION_LABEL_HIDE_AT_ZOOM)),
     current_user: UserIdentity = Depends(require_roles("admin", "operator")),
 ) -> object:
     raw_language = str(language or "").strip().lower()
@@ -2115,6 +2219,10 @@ def settings_update_global(
     raw_map_marker_spiderfy_nearby_distance_px = str(map_marker_spiderfy_nearby_distance_px or "").strip()
     selected_map_marker_spiderfy_nearby_distance_px = normalize_map_marker_spiderfy_nearby_distance_px(
         raw_map_marker_spiderfy_nearby_distance_px
+    )
+    raw_map_station_label_hide_at_zoom = str(map_station_label_hide_at_zoom or "").strip()
+    selected_map_station_label_hide_at_zoom = normalize_map_station_label_hide_at_zoom(
+        raw_map_station_label_hide_at_zoom
     )
     station_settings = get_station_settings()
     current_default_units = station_settings.get("default_units", "metric")
@@ -2148,6 +2256,11 @@ def settings_update_global(
             {"ok": False, "error": _translate("Unsupported overlapping marker distance.")},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
+    if raw_map_station_label_hide_at_zoom != str(selected_map_station_label_hide_at_zoom):
+        return JSONResponse(
+            {"ok": False, "error": _translate("Unsupported station label zoom threshold.")},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
 
     station_payload = dict(station_settings)
     station_payload["default_units"] = selected_default_units
@@ -2172,6 +2285,7 @@ def settings_update_global(
         MAP_MARKER_SPIDERFY_NEARBY_DISTANCE_SETTING_KEY,
         str(selected_map_marker_spiderfy_nearby_distance_px),
     )
+    set_app_setting(MAP_STATION_LABEL_HIDE_AT_ZOOM_SETTING_KEY, str(selected_map_station_label_hide_at_zoom))
     return JSONResponse(
         {
             "ok": True,
@@ -2188,6 +2302,7 @@ def settings_update_global(
             "map_marker_spiderfy_enabled": selected_map_marker_spiderfy_enabled,
             "map_marker_spiderfy_zoom_levels": selected_map_marker_spiderfy_zoom_levels,
             "map_marker_spiderfy_nearby_distance_px": selected_map_marker_spiderfy_nearby_distance_px,
+            "map_station_label_hide_at_zoom": selected_map_station_label_hide_at_zoom,
             "reload": True,
         }
     )
@@ -2780,6 +2895,7 @@ async def digi_flow_create(
         return templates.TemplateResponse("digi_flow_form.html", context, status_code=status.HTTP_400_BAD_REQUEST)
 
     assert flow_id is not None
+    await asyncio.to_thread(_notify_core_digi_flow_routing_changed)
     if wants_json:
         return JSONResponse(
             {
@@ -2834,6 +2950,7 @@ async def digi_flow_update(
         context = _digi_flow_editor_context(request, current_user, flow_id=flow_id, form_data=payload, flash=error)
         return templates.TemplateResponse("digi_flow_form.html", context, status_code=status.HTTP_400_BAD_REQUEST)
 
+    await asyncio.to_thread(_notify_core_digi_flow_routing_changed)
     if wants_json:
         return JSONResponse(
             {
@@ -2875,6 +2992,7 @@ def digi_flow_toggle(
             url=_path(request, f"/digi-flows?flash={quote(str(exc))}&success=0"),
             status_code=status.HTTP_303_SEE_OTHER,
         )
+    _notify_core_digi_flow_routing_changed()
     if wants_json:
         return JSONResponse(
             {
@@ -2903,6 +3021,7 @@ def digi_flow_move(
             url=_path(request, f"/digi-flows?flash={quote(error)}&success=0"),
             status_code=status.HTTP_303_SEE_OTHER,
         )
+    _notify_core_digi_flow_routing_changed()
     return RedirectResponse(
         url=_path(request, "/digi-flows"),
         status_code=status.HTTP_303_SEE_OTHER,
@@ -2916,6 +3035,7 @@ def digi_flow_delete(
     _: UserIdentity = Depends(require_roles("admin", "operator")),
 ) -> RedirectResponse:
     delete_digi_flow(flow_id)
+    _notify_core_digi_flow_routing_changed()
     return RedirectResponse(
         url=_path(request, f"/digi-flows?flash={'Packet%20Routing%20flow%20deleted.'}&success=1"),
         status_code=status.HTTP_303_SEE_OTHER,
@@ -2930,6 +3050,7 @@ def objects_page(
     edit: int | None = None,
     flash: str | None = None,
     success: str | None = None,
+    group: str | None = None,
 ) -> object:
     templates = request.app.state.templates
     context = _section_template_context(
@@ -2938,6 +3059,7 @@ def objects_page(
         "objects",
         flash=flash,
         edit_id=edit,
+        object_group=group,
     )
     if success is not None:
         context["flash_success"] = str(success).strip() not in {"0", "false", "False"}
@@ -2950,6 +3072,7 @@ def objects_create(
     current_user: UserIdentity = Depends(require_roles("admin", "operator")),
     record_id: int | None = Form(None),
     name: str = Form(...),
+    group_name: str = Form(""),
     lifetime: str = Form("temporary"),
     state: str = Form("live"),
     latitude: str = Form(""),
@@ -2972,6 +3095,7 @@ def objects_create(
     wants_json = request.headers.get("x-requested-with", "").lower() == "xmlhttprequest"
     payload = {
         "name": name.strip(),
+        "group_name": group_name.strip(),
         "lifetime": lifetime.strip(),
         "state": state.strip(),
         "latitude": latitude.strip(),
@@ -3037,6 +3161,37 @@ def objects_create(
             status_code=status.HTTP_400_BAD_REQUEST,
         )
     return templates.TemplateResponse("section.html", context, status_code=status.HTTP_400_BAD_REQUEST if error else 200)
+
+
+@router.post("/settings/objects/{record_id}/toggle")
+def objects_toggle(
+    record_id: int,
+    request: Request,
+    _: UserIdentity = Depends(require_roles("admin", "operator")),
+    enabled: int = Form(...),
+    group: str | None = None,
+) -> object:
+    wants_json = request.headers.get("x-requested-with", "").lower() == "xmlhttprequest"
+    try:
+        set_object_enabled(record_id, bool(enabled))
+    except ValueError as exc:
+        if wants_json:
+            return JSONResponse({"ok": False, "error": _translate(str(exc))}, status_code=status.HTTP_404_NOT_FOUND)
+        return RedirectResponse(
+            url=_path(request, f"/objects?flash={quote(str(exc))}&success=0"),
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+    redirect = "/objects"
+    if group and group.strip():
+        redirect = f"/objects?group={quote(group.strip())}"
+    if wants_json:
+        return JSONResponse(
+            {"ok": True, "message": _translate("Object status updated."), "reload": True, "redirect": _path(request, redirect)}
+        )
+    return RedirectResponse(
+        url=_path(request, f"{redirect}{'&' if '?' in redirect else '?'}flash=Object%20status%20updated.&success=1"),
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
 
 
 @router.post("/settings/objects/{record_id}/send")
@@ -3199,6 +3354,7 @@ def bulletins_create(
     current_user: UserIdentity = Depends(require_roles("admin", "operator")),
     record_id: int | None = Form(None),
     message_kind: str = Form("bulletin"),
+    folder_name: str = Form(""),
     bulletin_code: str = Form(""),
     group_name: str = Form(""),
     interval_minutes: str = Form("30"),
@@ -3216,6 +3372,7 @@ def bulletins_create(
     wants_json = request.headers.get("x-requested-with", "").lower() == "xmlhttprequest"
     payload = {
         "message_kind": message_kind.strip(),
+        "folder_name": folder_name.strip(),
         "bulletin_code": bulletin_code.strip(),
         "group_name": group_name.strip(),
         "interval_minutes": interval_minutes.strip(),
@@ -3891,6 +4048,7 @@ def notifications_transport_save(
     secret_token: str = Form(""),
     bot_token: str = Form(""),
     chat_id: str = Form(""),
+    force_ipv4: str | None = Form(None),
     timeout_s: str = Form(""),
 ) -> object:
     templates = request.app.state.templates
@@ -3904,6 +4062,7 @@ def notifications_transport_save(
         "secret_token": secret_token,
         "bot_token": bot_token,
         "chat_id": chat_id,
+        "force_ipv4": force_ipv4,
         "timeout_s": timeout_s,
     }
     success, error, _saved_transport_id = safe_save_notification_transport(payload, transport_id=transport_id)
@@ -4891,6 +5050,13 @@ def dashboard_radio_activity(
     except ValueError:
         return JSONResponse({"error": "Unsupported range."}, status_code=status.HTTP_400_BAD_REQUEST)
     return JSONResponse(payload)
+
+
+@router.get("/api/dashboard/performance")
+def dashboard_performance(
+    _: UserIdentity = Depends(require_roles("admin")),
+) -> JSONResponse:
+    return JSONResponse(evaluate_digi_performance(get_core_digi_flow_latency_snapshot()))
 
 
 @router.get("/api/statistics/traffic")
