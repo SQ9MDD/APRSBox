@@ -1,4 +1,11 @@
 {
+  "Frame retention": "Frame retention",
+  "No retained RF frames in this range.": "No retained RF frames in this range.",
+  "Earlier position": "Earlier position",
+  "Current thresholds": "Current thresholds",
+  "Far": "Far",
+  "Very far": "Very far",
+  "Raw RF frames are limited by traffic retention.": "Raw RF frames are limited by traffic retention.",
   "Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.": "Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.",
   "RF frame distance cloud": "RF frame distance cloud",
   "One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.": "One point per retained RF frame; points may overlap. Outlined circles use an earlier position; crosses at the bottom have no known distance.",

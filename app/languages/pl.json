@@ -1,4 +1,11 @@
 {
+  "Frame retention": "Retencja ramek",
+  "No retained RF frames in this range.": "Brak zachowanych ramek RF w tym zakresie.",
+  "Earlier position": "Wcześniejsza pozycja",
+  "Current thresholds": "Bieżące progi",
+  "Far": "Daleko",
+  "Very far": "Bardzo daleko",
+  "Raw RF frames are limited by traffic retention.": "Surowe ramki RF są dostępne tylko w okresie retencji ruchu.",
   "Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.": "Surowe ramki RX podlegają retencji i mogą obejmować bieżący, jeszcze niezagregowany przedział. Oś odległości jest logarytmiczna.",
   "RF frame distance cloud": "Chmura odległości ramek RF",
   "One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.": "Jeden punkt to jedna zapisana ramka RF; punkty mogą się nakładać. Puste kółka oznaczają wcześniejszą pozycję; krzyżyki na dole — brak odległości.",

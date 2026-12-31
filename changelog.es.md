@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.36.dev - 2026-12-31
+- `Condiciones de banda / gráficos`: el selector del historial también controla la nube de tramas. Se eliminaron los textos y se simplificó la leyenda; las líneas muestran umbrales actuales y las tramas dependen de la retención.
+
 ## 1.12.35.dev - 2026-12-31
 - `Condiciones de banda / gráfico`: los puntos por estación se sustituyeron por una nube temporal de tramas RF recibidas. Se conservan las líneas de umbral, se identifican posiciones históricas y distancias desconocidas, y se eliminó la lista desplegable.
 

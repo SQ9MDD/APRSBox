@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.36.dev - 2026-12-31
+- `Bandbedingungen / Diagramme`: Die Auswahl des Verlaufszeitraums steuert auch die Frame-Wolke. Erläuterungen wurden entfernt und die Legende vereinfacht; Linien zeigen aktuelle Schwellen, Frames unterliegen der Aufbewahrung.
+
 ## 1.12.35.dev - 2026-12-31
 - `Bandbedingungen / Diagramm`: Stationspunkte wurden durch eine zeitliche Punktwolke empfangener RF-Frames ersetzt. Schwellenlinien bleiben sichtbar, historische Positionen und fehlende Entfernungen werden markiert, und die aufklappbare Stationsliste wurde entfernt.
 

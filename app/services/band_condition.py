@@ -8,7 +8,7 @@ from statistics import median
 from typing import Any
 
 from app.config import settings
-from app.db import connection_scope, fetch_all, fetch_one, get_connection, utc_now
+from app.db import connection_scope, fetch_all, fetch_one, get_connection, get_traffic_retention_minutes, utc_now
 from app.services.content import get_station_settings, parse_tnc2_frame
 from app.services.traffic_source import STATISTICS_TRAFFIC_SQL_PREDICATE
 
@@ -1695,14 +1695,17 @@ def get_band_condition_snapshot(*, now_utc: datetime | None = None) -> dict[str,
         }
 
 
-def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) -> dict[str, Any]:
+def _frame_distance_cloud(
+    interface_id: int, band: str, hour_start: datetime, *, end_utc: datetime | None = None,
+) -> dict[str, Any]:
     """One observation per retained RF RX frame, with explicit position provenance.
 
     Historical coordinates are estimates, not direct-propagation evidence. Only
     positions known before the frame are used, and third-party/object positions
     are never attributed to the transmitting station.
     """
-    hour = _floor_to_hour(hour_start)
+    start = _floor_to_hour(hour_start) if end_utc is None else _normalize_utc_datetime(hour_start)
+    end = start + timedelta(hours=1) if end_utc is None else _normalize_utc_datetime(end_utc)
     frames = fetch_all(
         f"""SELECT id, created_at, line FROM traffic_frames
             WHERE interface_id = ? AND created_at >= ? AND created_at < ?
@@ -1710,7 +1713,7 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
               AND UPPER(COALESCE(format, '')) = 'TNC2'
               AND {STATISTICS_TRAFFIC_SQL_PREDICATE}
             ORDER BY created_at ASC, id ASC""",
-        (int(interface_id), hour.isoformat(), (hour + timedelta(hours=1)).isoformat()),
+        (int(interface_id), start.isoformat(), end.isoformat()),
     )
     parsed_frames = []
     station_keys = set()
@@ -1725,7 +1728,9 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
             station_keys.add(key)
         parsed_frames.append((row, timestamp, parsed, key))
 
-    # Seed only from the preceding 24 hours, never from a later frame/hour.
+    # Seed from the hour before the first retained frame, never from the future.
+    first_time = next((timestamp for _, timestamp, _, _ in parsed_frames if timestamp is not None), start)
+    seed_hour = _floor_to_hour(first_time)
     known_positions: dict[str, tuple[float, float, str]] = {}
     keys = sorted(station_keys)
     for offset in range(0, len(keys), 800):
@@ -1738,8 +1743,8 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
                   AND hour_start_utc < ? AND station_key IN ({placeholders})
                   AND latitude IS NOT NULL AND longitude IS NOT NULL
                 ORDER BY station_key, hour_start_utc DESC""",
-            (int(interface_id), normalize_band(band), (hour - timedelta(hours=24)).isoformat(),
-             hour.isoformat(), *chunk),
+            (int(interface_id), normalize_band(band), (seed_hour - timedelta(hours=24)).isoformat(),
+             seed_hour.isoformat(), *chunk),
         )
         for position in positions:
             key = str(position['station_key'] or '').strip().upper()
@@ -1755,7 +1760,7 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
     skipped_timestamps = 0
     missing_distance = 0
     for row, timestamp, parsed, key in parsed_frames:
-        if timestamp is None or not hour <= timestamp < hour + timedelta(hours=1):
+        if timestamp is None or not start <= timestamp < end:
             skipped_timestamps += 1
             continue
         aprs_data = dict((parsed or {}).get('aprs_data') or {})
@@ -1769,7 +1774,10 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
             position_source = 'frame'
             position_at = timestamp.isoformat()
             known_positions[key] = (lat, lon, position_at)
-        elif key and key in known_positions:
+        elif key and key in known_positions and (
+            (known_at := _parse_iso_datetime(known_positions[key][2])) is not None
+            and timedelta(0) <= timestamp - known_at <= timedelta(hours=24)
+        ):
             lat, lon, position_at = known_positions[key]
             position_source = 'history'
         else:
@@ -1781,28 +1789,31 @@ def _frame_distance_cloud(interface_id: int, band: str, hour_start: datetime) ->
         path = 'unknown' if parsed is None else ('direct' if _path_is_direct(parsed.get('path')) else 'relayed')
         points.append({
             'id': int(row['id']), 'time_utc': timestamp.isoformat(),
-            'minute': round((timestamp - hour).total_seconds() / 60.0, 4),
+            'minute': round((timestamp - start).total_seconds() / 60.0, 4),
             'station_key': key, 'distance_km': distance, 'path': path,
             'position_source': position_source, 'position_at': position_at,
         })
     return {
-        'hour_start_utc': hour.isoformat(), 'frames': points,
+        'hour_start_utc': start.isoformat(), 'range_end_utc': end.isoformat(), 'frames': points,
         'frame_count': len(frames), 'missing_distance_count': missing_distance,
         'skipped_timestamp_count': skipped_timestamps,
     }
 
 
-def get_band_condition_page_data() -> dict[str, Any]:
+def get_band_condition_page_data(*, now_utc: datetime | None = None) -> dict[str, Any]:
     with connection_scope():
-        snapshot = get_band_condition_snapshot()
+        now = _normalize_utc_datetime(now_utc or datetime.now(timezone.utc))
+        snapshot = get_band_condition_snapshot(now_utc=now)
+        retention_minutes = get_traffic_retention_minutes()
+        current_second = now.replace(microsecond=0)
+        retention_start = current_second - timedelta(minutes=retention_minutes)
         for item in snapshot["interfaces"]:
-            sample_hour = _parse_iso_datetime(item.get("service_data", {}).get("hour_start_utc"))
             item["frame_cloud"] = _frame_distance_cloud(
-                int(item["interface_id"]), item["band"], sample_hour,
-            ) if sample_hour is not None else {
-                "frames": [], "frame_count": 0, "missing_distance_count": 0,
-                "skipped_timestamp_count": 0,
-            }
+                int(item["interface_id"]), item["band"], retention_start,
+                end_utc=current_second + timedelta(seconds=1),
+            )
+            item["frame_cloud"]["retention_minutes"] = retention_minutes
+            item["frame_cloud"]["timeline_end_utc"] = (_floor_to_hour(now) + timedelta(hours=1)).isoformat()
         return {
             "summary": snapshot,
             "interfaces": snapshot["interfaces"],

@@ -156,8 +156,11 @@ class BandConditionUpgradeTests(unittest.TestCase):
             snapshot = {'interfaces': [{'interface_id': interface, 'band': '2m',
                 'service_data': {'hour_start_utc': hour.isoformat(), 'far_threshold_km': 100}}]}
             with patch('app.services.band_condition.get_band_condition_snapshot', return_value=snapshot):
-                page = get_band_condition_page_data()
-            self.assertEqual(page['interfaces'][0]['frame_cloud'], cloud)
+                page = get_band_condition_page_data(now_utc=hour + timedelta(minutes=10, seconds=1))
+            page_cloud = page['interfaces'][0]['frame_cloud']
+            self.assertEqual(page_cloud['frame_count'], cloud['frame_count'])
+            self.assertEqual([frame['id'] for frame in page_cloud['frames']],
+                             [frame['id'] for frame in cloud['frames']])
             self.assertEqual(page['interfaces'][0]['service_data']['far_threshold_km'], 100)
             empty = _frame_distance_cloud(interface, '2m', hour + timedelta(hours=1))
             self.assertEqual(empty['frames'], [])

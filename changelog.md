@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.36.dev - 31.12.2026
+- `Warunki pasma / wykresy`: wybór zakresu historii steruje również chmurą ramek. Usunięto opisy nad wykresem i uproszczono legendę; linie pokazują bieżące progi, a ramki są ograniczone retencją.
+
 ## 1.12.35.dev - 31.12.2026
 - `Warunki pasma / wykres`: zastąpiono pojedyncze punkty stacji chmurą odebranych ramek RF w czasie. Zachowano linie progów, oznaczono pozycje historyczne i brak odległości oraz usunięto rozwijaną listę stacji.
 

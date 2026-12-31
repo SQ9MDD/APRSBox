@@ -108,40 +108,32 @@
                 </section>
                 <section class="band-condition-chart-section band-condition-distribution-section">
                     <div class="band-condition-chart-heading">
-                        <div>
-                            <h3>{{ t("RF frame distance cloud") }}</h3>
-                            <p class="muted">{{ t("Sample hour (UTC)") }}: {{ item.service_data.hour_start_utc[:16]|replace("T", " ") }}</p>
-                        </div>
+                        <h3>{{ t("RF frame distance cloud") }}</h3>
                         <button type="button" class="button button-secondary band-condition-refresh" data-band-condition-refresh>{{ t("Refresh") }}</button>
                     </div>
-                    <p class="muted band-condition-distribution-note">{{ t("One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.") }}</p>
-                    <p class="muted band-condition-distribution-note">{{ t("Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.") }}</p>
                     <div class="band-condition-chart-wrap">
                         <canvas
                             data-distribution-interface="{{ item.interface_id }}"
                             data-frames="{{ item.frame_cloud.frames|default([], true)|tojson|forceescape }}"
-                            data-hour="{{ item.frame_cloud.hour_start_utc|default('', true) }}"
+                            data-timeline-end="{{ item.frame_cloud.timeline_end_utc|default('', true) }}"
                             data-baseline="{{ item.service_data.normal_p90_distance_km|tojson|forceescape }}"
                             data-far="{{ item.service_data.far_threshold_km|tojson|forceescape }}"
                             data-very-far="{{ item.service_data.very_far_threshold_km|tojson|forceescape }}"
                             aria-label="{{ t('RF frame distance cloud') }} {{ item.interface_name }}"
                         ></canvas>
-                        <p class="band-condition-chart-empty muted" data-distribution-empty="{{ item.interface_id }}">{{ t("No retained RF frames for this hour.") }}</p>
+                        <p class="band-condition-chart-empty muted" data-distribution-empty="{{ item.interface_id }}">{{ t("No retained RF frames in this range.") }}</p>
                     </div>
-                    <p class="muted band-condition-distribution-note">
-                        {{ t("RF frames") }}: {{ item.frame_cloud.frame_count }} ·
-                        {{ t("Without distance") }}: {{ item.frame_cloud.missing_distance_count }}
-                        {% if item.frame_cloud.skipped_timestamp_count %} · {{ t("Invalid timestamp") }}: {{ item.frame_cloud.skipped_timestamp_count }}{% endif %}
-                    </p>
                     <div class="band-condition-distribution-legend" aria-label="{{ t('Chart legend') }}">
                         <span><i class="band-condition-legend-point is-direct"></i>{{ t("Direct RF") }}</span>
                         <span><i class="band-condition-legend-point is-relayed"></i>{{ t("Via digipeater") }}</span>
-                        <span><i class="band-condition-legend-point is-other"></i>{{ t("Unknown path") }}</span>
-                        <span><i class="band-condition-legend-point is-history"></i>{{ t("Earlier position (up to 24 hours)") }}</span>
+                        <span><i class="band-condition-legend-point is-history"></i>{{ t("Earlier position") }}</span>
                         <span><i class="band-condition-legend-point is-missing"></i>{{ t("Unknown distance") }}</span>
-                        <span><i class="band-condition-legend-line is-baseline"></i>{{ t("Baseline P90 reach") }}: <b data-distribution-value="baseline-{{ item.interface_id }}">{{ distance_km(item.service_data.normal_p90_distance_km) }}</b></span>
-                        <span><i class="band-condition-legend-line is-far"></i>{{ t("Far station threshold") }}: <b data-distribution-value="far-{{ item.interface_id }}">{{ distance_km(item.service_data.far_threshold_km) }}</b></span>
-                        <span><i class="band-condition-legend-line is-very-far"></i>{{ t("Very far station threshold") }}: <b data-distribution-value="very-far-{{ item.interface_id }}">{{ distance_km(item.service_data.very_far_threshold_km) }}</b></span>
+                        <span>{{ t("Current thresholds") }}:</span>
+                        <span><i class="band-condition-legend-line is-baseline"></i>P90 <b>{{ distance_km(item.service_data.normal_p90_distance_km) }}</b></span>
+                        <span><i class="band-condition-legend-line is-far"></i>{{ t("Far") }} <b>{{ distance_km(item.service_data.far_threshold_km) }}</b></span>
+                        <span><i class="band-condition-legend-line is-very-far"></i>{{ t("Very far") }} <b>{{ distance_km(item.service_data.very_far_threshold_km) }}</b></span>
+                        <span class="band-condition-frame-count" data-frame-count="{{ item.interface_id }}" title="{{ t('Raw RF frames are limited by traffic retention.') }}">{{ t("RF frames") }}: {{ item.frame_cloud.frame_count }}</span>
+                        <span>{{ t("Frame retention") }}: {{ item.frame_cloud.retention_minutes }} min</span>
                     </div>
                 </section>
                 </div>
@@ -269,10 +261,6 @@
                             <h4>{{ t("Assessment sample") }}</h4>
                             <dl class="band-condition-service-stats">
                                 <div>
-                                    <dt>{{ t("Sample hour (UTC)") }}</dt>
-                                    <dd>{{ item.service_data.hour_start_utc[:16]|replace("T", " ") }}</dd>
-                                </div>
-                                <div>
                                     <dt>{{ t("Fixed stations in sample") }}</dt>
                                     <dd>{{ item.service_data.fixed_station_count }}</dd>
                                 </div>
@@ -385,6 +373,7 @@
             });
         };
         const distanceChartText = Object.freeze({
+            frames: {{ t("RF frames")|tojson }},
             direct: {{ t("Direct RF")|tojson }},
             relayed: {{ t("Via digipeater")|tojson }},
             unknown: {{ t("Unknown path")|tojson }},
@@ -424,29 +413,47 @@
                 ctx.restore();
             },
         };
+        const frameCloudCharts = new Map();
+        const applyFrameRange = (interfaceId, startMs, endMs) => {
+            const state = frameCloudCharts.get(interfaceId);
+            if (!state || !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) return;
+            const visible = state.points.filter((point) => point.x >= startMs && point.x < endMs);
+            state.chart.data.datasets[0].data = visible.filter((point) => point.frame.path === "direct");
+            state.chart.data.datasets[1].data = visible.filter((point) => point.frame.path === "relayed");
+            state.chart.data.datasets[2].data = visible.filter((point) => point.frame.path === "unknown");
+            const maxDistance = visible.reduce((maximum, point) => {
+                const distance = finiteNumber(point.frame.distance_km);
+                return distance === null ? maximum : Math.max(maximum, distance);
+            }, 1);
+            const maxThreshold = Object.values(state.thresholds).reduce(
+                (maximum, value) => value === null ? maximum : Math.max(maximum, value), 1,
+            );
+            state.chart.options.scales.x.min = startMs;
+            state.chart.options.scales.x.max = endMs;
+            state.chart.options.scales.y.max = Math.max(maxDistance, maxThreshold) * 1.15;
+            state.chart.update("none");
+            if (state.emptyNode instanceof HTMLElement) state.emptyNode.hidden = visible.length > 0;
+            if (state.countNode instanceof HTMLElement) state.countNode.textContent = `${distanceChartText.frames}: ${visible.length}`;
+        };
         const renderFrameCloud = (canvas) => {
             const interfaceId = String(canvas.dataset.distributionInterface || "");
             const source = JSON.parse(canvas.dataset.frames || "[]");
             const frames = Array.isArray(source) ? source.filter((frame) => frame
-                && finiteNumber(frame.minute) !== null && frame.minute >= 0 && frame.minute < 60) : [];
+                && Number.isFinite(Date.parse(String(frame.time_utc || "")))) : [];
             const thresholds = {
                 baseline: finiteNumber(JSON.parse(canvas.dataset.baseline || "null")),
                 far: finiteNumber(JSON.parse(canvas.dataset.far || "null")),
                 veryFar: finiteNumber(JSON.parse(canvas.dataset.veryFar || "null")),
             };
-            const hourMs = Date.parse(String(canvas.dataset.hour || ""));
-            const values = frames.map((frame) => finiteNumber(frame.distance_km))
-                .concat(Object.values(thresholds)).filter((value) => value !== null && value >= 0);
-            const axisMax = values.reduce((maximum, value) => Math.max(maximum, value), 1) * 1.15;
             const points = frames.map((frame) => ({
-                x: frame.minute,
+                x: Date.parse(frame.time_utc),
                 // A cross on the lower edge represents missing distance, not a measurement.
                 y: finiteNumber(frame.distance_km) === null ? 0.06 : Math.max(0.1, frame.distance_km),
                 frame,
             }));
-            const createDataset = (path, label, color) => ({
+            const createDataset = (label, color) => ({
                 label,
-                data: points.filter((point) => point.frame.path === path),
+                data: [],
                 pointRadius: (context) => context.raw?.frame?.position_source === "unknown" ? 3.5 : 2.8,
                 pointHoverRadius: 6,
                 pointStyle: (context) => context.raw?.frame?.position_source === "unknown" ? "crossRot" : "circle",
@@ -457,23 +464,23 @@
             const chart = new window.Chart(canvas.getContext("2d"), {
                 type: "scatter",
                 data: { datasets: [
-                    createDataset("direct", distanceChartText.direct, distanceColors.direct),
-                    createDataset("relayed", distanceChartText.relayed, distanceColors.relayed),
-                    createDataset("unknown", distanceChartText.unknown, distanceColors.unknown),
+                    createDataset(distanceChartText.direct, distanceColors.direct),
+                    createDataset(distanceChartText.relayed, distanceColors.relayed),
+                    createDataset(distanceChartText.unknown, distanceColors.unknown),
                 ] },
                 plugins: [thresholdLines],
                 options: {
                     responsive: true, maintainAspectRatio: false, animation: false,
                     interaction: { mode: "nearest", intersect: true },
                     scales: {
-                        x: { type: "linear", min: 0, max: 60,
+                        x: { type: "linear",
                             title: { display: true, text: distanceChartText.xAxis, color: mutedColor },
-                            ticks: { color: mutedColor, stepSize: 15, maxRotation: 0,
+                            ticks: { color: mutedColor, autoSkip: true, maxTicksLimit: 5, maxRotation: 0,
                                 callback(value) {
-                                    if (!Number.isFinite(hourMs)) return `${value} min`;
-                                    return new Date(hourMs + Number(value) * 60000).toISOString().slice(11, 16);
+                                    const date = new Date(Number(value));
+                                    return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(5, 16).replace("T", " ");
                                 } }, grid: { color: borderColor } },
-                        y: { type: "logarithmic", min: 0.05, max: axisMax,
+                        y: { type: "logarithmic", min: 0.05, max: 1,
                             title: { display: true, text: distanceChartText.yAxis, color: mutedColor },
                             ticks: { color: mutedColor, maxTicksLimit: 7,
                                 callback(value) { return Number(value) < 0.1 ? "?" : value; } },
@@ -485,7 +492,7 @@
                             title: (items) => {
                                 const frame = items[0]?.raw?.frame;
                                 const station = frame?.station_key || distanceChartText.unknownStation;
-                                return `${station} · ${String(frame?.time_utc || "").slice(11, 19)} UTC`;
+                                return `${station} · ${String(frame?.time_utc || "").slice(0, 19).replace("T", " ")} UTC`;
                             },
                             label: (context) => {
                                 const frame = context.raw?.frame;
@@ -499,9 +506,13 @@
                 },
             });
             chart.$thresholds = thresholds;
-            chart.update("none");
-            const emptyNode = document.querySelector(`[data-distribution-empty="${interfaceId}"]`);
-            if (emptyNode instanceof HTMLElement) emptyNode.hidden = frames.length > 0;
+            frameCloudCharts.set(interfaceId, {
+                chart, points, thresholds,
+                emptyNode: document.querySelector(`[data-distribution-empty="${interfaceId}"]`),
+                countNode: document.querySelector(`[data-frame-count="${interfaceId}"]`),
+            });
+            const timelineEnd = Date.parse(String(canvas.dataset.timelineEnd || ""));
+            if (Number.isFinite(timelineEnd)) applyFrameRange(interfaceId, timelineEnd - 168 * 3600000, timelineEnd);
         };
         for (const canvas of document.querySelectorAll("canvas[data-distribution-interface]")) {
             try {
@@ -552,26 +563,18 @@
                         && currentIndex <= 5
                     );
 
+                    // Keep the current hour on both timelines even when its W score is unavailable.
+                    const timelineHour = String(payload.end_utc || "");
+                    if (timelineHour && !chartLabels.includes(timelineHour)) {
+                        chartLabels.push(timelineHour);
+                        historicalIndexes.push(null);
+                        confidence.push(null);
+                        provisionalIndexes.push(null);
+                    }
                     if (hasProvisionalValue) {
                         const existingIndex = chartLabels.indexOf(currentHour);
-                        if (existingIndex >= 0) {
-                            provisionalIndexes[existingIndex] = currentIndex;
-                        } else {
-                            chartLabels.push(currentHour);
-                            historicalIndexes.push(null);
-                            confidence.push(null);
-                            provisionalIndexes.push(currentIndex);
-                        }
+                        if (existingIndex >= 0) provisionalIndexes[existingIndex] = currentIndex;
                     }
-
-                    const historicalResultCount = historicalIndexes.filter((value) => Number.isInteger(value)).length;
-                    const hasData = (
-                        historicalResultCount > 0
-                        || provisionalIndexes.some((value) => Number.isInteger(value))
-                    );
-                    if (emptyNode instanceof HTMLElement) emptyNode.hidden = hasData;
-                    canvas.hidden = !hasData;
-                    if (!hasData) continue;
 
                     const defaultRangeHours = 168;
                     const chart = new window.Chart(canvas.getContext("2d"), {
@@ -660,6 +663,11 @@
                             ? hours
                             : defaultRangeHours;
                         const startIndex = Math.max(0, chartLabels.length - normalizedHours);
+                        const rangeStartMs = Date.parse(String(chartLabels[startIndex] || ""));
+                        const lastHourMs = Date.parse(String(chartLabels[chartLabels.length - 1] || ""));
+                        if (Number.isFinite(rangeStartMs) && Number.isFinite(lastHourMs)) {
+                            applyFrameRange(interfaceId, rangeStartMs, lastHourMs + 3600000);
+                        }
                         chart.data.labels = chartLabels.slice(startIndex);
                         chart.data.datasets[0].data = historicalIndexes.slice(startIndex);
                         chart.data.datasets[1].data = provisionalIndexes.slice(startIndex);

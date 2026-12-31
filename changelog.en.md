@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.36.dev - 2026-12-31
+- `Band conditions / charts`: the history range selector now also controls the frame cloud. Removed the explanatory text and simplified the legend; lines represent current thresholds and frames are limited by retention.
+
 ## 1.12.35.dev - 2026-12-31
 - `Band conditions / chart`: replaced per-station points with a time-based cloud of received RF frames. Threshold lines remain visible, historical positions and missing distances are identified, and the expandable station list was removed.
 

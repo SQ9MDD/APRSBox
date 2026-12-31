@@ -1,4 +1,11 @@
 {
+  "Frame retention": "Retención de tramas",
+  "No retained RF frames in this range.": "No hay tramas RF conservadas en este intervalo.",
+  "Earlier position": "Posición anterior",
+  "Current thresholds": "Umbrales actuales",
+  "Far": "Lejos",
+  "Very far": "Muy lejos",
+  "Raw RF frames are limited by traffic retention.": "Las tramas RF solo están disponibles durante la retención del tráfico.",
   "Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.": "Las tramas RX siguen la retención y pueden incluir el intervalo actual aún no agregado. El eje de distancia es logarítmico.",
   "RF frame distance cloud": "Nube de distancias de tramas RF",
   "One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.": "Un punto por trama RF guardada; los puntos pueden superponerse. Los círculos vacíos usan una posición anterior; las cruces inferiores no tienen distancia conocida.",

@@ -880,7 +880,7 @@ class BandConditionHelpersTests(unittest.TestCase):
         self.assertIn("band-condition-service-data", template)
         self.assertIn("Service data", template)
         self.assertIn("Assessment sample", template)
-        self.assertIn("Sample hour (UTC)", template)
+        self.assertNotIn("Sample hour (UTC)", template)
         self.assertIn("Baseline median distance", template)
         self.assertIn("Far stations confirmed / total", template)
         self.assertIn("30-day baseline", template)

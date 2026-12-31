@@ -1,4 +1,11 @@
 {
+  "Frame retention": "Frame-Aufbewahrung",
+  "No retained RF frames in this range.": "Keine gespeicherten RF-Frames in diesem Zeitraum.",
+  "Earlier position": "Frühere Position",
+  "Current thresholds": "Aktuelle Schwellen",
+  "Far": "Entfernt",
+  "Very far": "Sehr entfernt",
+  "Raw RF frames are limited by traffic retention.": "Rohe RF-Frames sind nur innerhalb der Verkehrsaufbewahrung verfügbar.",
   "Raw RX frames follow retention and may include the current unaggregated interval; the distance axis is logarithmic.": "Rohe RX-Frames unterliegen der Aufbewahrung und können das noch nicht aggregierte aktuelle Intervall enthalten. Die Entfernungsachse ist logarithmisch.",
   "RF frame distance cloud": "Entfernungswolke der RF-Frames",
   "One point per retained RF frame. Outlined circles use an earlier position; crosses at the bottom have no known distance.": "Ein Punkt pro gespeichertem RF-Frame; Punkte können sich überlappen. Leere Kreise verwenden eine frühere Position; Kreuze unten haben keine bekannte Entfernung.",
