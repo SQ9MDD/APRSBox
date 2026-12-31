@@ -3,6 +3,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,6 +43,52 @@ def temporary_database() -> Path:
 
 
 class NotificationTests(unittest.TestCase):
+    def test_band_notification_threshold_and_continuous_rearm(self) -> None:
+        from app.db import execute
+        from app.services.notifications import evaluate_band_notifications, save_notification_band_rule
+
+        with temporary_database():
+            for name in ("RF1", "RF2"):
+                execute("INSERT INTO modems(name, modem_type, band, enabled, created_at, updated_at) VALUES (?, 'TCP', '2m', 1, 'x', 'x')", (name,))
+            ids = [row["id"] for row in fetch_all("SELECT id FROM modems ORDER BY id")]
+            save_notification_band_rule(ids[0], True, 5)
+            save_notification_band_rule(ids[1], True, 3)
+            now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            levels = {ids[0]: 5, ids[1]: 3}
+            def sample(**kwargs):
+                return {"condition_index": levels[kwargs["interface_id"]]}
+            with patch("app.services.band_condition._evaluate_hour", side_effect=sample):
+                self.assertEqual(len(evaluate_band_notifications(now_utc=now)), 2)
+                self.assertEqual(evaluate_band_notifications(now_utc=now + timedelta(minutes=5)), [])
+                levels[ids[0]] = 2
+                for minute in (10, 15, 20, 25, 30, 35):
+                    self.assertEqual(evaluate_band_notifications(now_utc=now + timedelta(minutes=minute)), [])
+                levels[ids[0]] = None
+                evaluate_band_notifications(now_utc=now + timedelta(minutes=40))
+                levels[ids[0]] = 2
+                for minute in (45, 50, 55, 60, 65, 70, 75):
+                    self.assertEqual(evaluate_band_notifications(now_utc=now + timedelta(minutes=minute)), [])
+                levels[ids[0]] = 5
+                events = evaluate_band_notifications(now_utc=now + timedelta(minutes=80))
+                self.assertEqual([event["data"]["interface_id"] for event in events], [ids[0]])
+
+    def test_band_notification_form_filters_interfaces_and_saves_threshold(self) -> None:
+        from app.db import execute
+        from app.services.notifications import get_notification_band_interfaces, save_notification_band_rule
+
+        with temporary_database():
+            execute("INSERT INTO modems(name, modem_type, band, enabled, created_at, updated_at) VALUES ('RF1', 'TCP', '2m', 1, 'x', 'x')")
+            execute("INSERT INTO modems(name, modem_type, band, enabled, created_at, updated_at) VALUES ('RF2', 'TCP', '2m', 0, 'x', 'x')")
+            interfaces = get_notification_band_interfaces()
+            self.assertEqual(len(interfaces), 1)
+            interface = interfaces[0]
+            self.assertEqual(interface['notify_level'], 5)
+            save_notification_band_rule(interface['id'], True, 3)
+            self.assertEqual(get_notification_band_interfaces()[0]['notify_level'], 3)
+            self.assertTrue(get_notification_band_interfaces()[0]['notify_enabled'])
+            with self.assertRaises(ValueError):
+                save_notification_band_rule(interface['id'], True, 2)
+
     def test_pattern_matching_supports_wildcards_and_exact_matches(self) -> None:
         self.assertTrue(pattern_matches_callsign("*", "SQ5ABC-1"))
         self.assertTrue(pattern_matches_callsign("SQ6ODL*", "SQ6ODL-9"))

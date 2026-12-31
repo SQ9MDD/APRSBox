@@ -199,6 +199,21 @@
                 <button type="submit" class="button">{{ t("Save") }}</button>
             </div>
         </form>
+        {% for interface in notification_band_interfaces %}
+        <form method="post" action="{{ request.scope.root_path }}/notifications/band-condition/{{ interface.id }}" class="form-grid" data-notifications-modal-action data-band-notification>
+            <label class="full checkbox-row">
+                <input type="checkbox" name="enabled" value="1" data-band-enabled {% if interface.notify_enabled %}checked{% endif %}>
+                <span>{{ t("Notify about elevated propagation conditions") }} — {{ interface.name }} ({{ interface.band }})</span>
+            </label>
+            <label>
+                <span>{{ t("Minimum propagation level") }}</span>
+                <select name="level" data-band-level {% if not interface.notify_enabled %}disabled{% endif %}>
+                    {% for level in [3, 4, 5] %}<option value="{{ level }}" {% if interface.notify_level == level %}selected{% endif %}>W{{ level }}</option>{% endfor %}
+                </select>
+            </label>
+            <div class="form-actions"><button type="submit" class="button">{{ t("Save") }}</button></div>
+        </form>
+        {% endfor %}
         {% else %}
         <dl class="details-grid">
             <dt>{{ t("Enable APRS message notifications") }}</dt>
@@ -209,6 +224,10 @@
             <dd>{{ t("Yes") if notification_settings.radar_enabled else t("No") }}</dd>
             <dt>{{ t("Ignored radar patterns") }}</dt>
             <dd>{{ notification_settings.radar_ignored_patterns or "-" }}</dd>
+            {% for interface in notification_band_interfaces %}
+            <dt>{{ t("Notify about elevated propagation conditions") }} — {{ interface.name }} ({{ interface.band }})</dt>
+            <dd>{{ ("W" ~ interface.notify_level) if interface.notify_enabled else t("No") }}</dd>
+            {% endfor %}
         </dl>
         {% endif %}
     </div>
@@ -333,6 +352,11 @@
 <script src="{{ request.scope.root_path }}/static/js/help-viewer.js?v={{ app_version }}"></script>
 <script>
     (() => {
+        document.querySelectorAll("[data-band-notification]").forEach((form) => {
+            const checkbox = form.querySelector("[data-band-enabled]");
+            const select = form.querySelector("[data-band-level]");
+            checkbox.addEventListener("change", () => { select.disabled = !checkbox.checked; });
+        });
         const forms = Array.from(document.querySelectorAll("form[data-notifications-modal-action]"));
         const progressModal = document.getElementById("notifications-action-progress");
         const progressMessage = progressModal?.querySelector(".settings-progress-message");

@@ -64,9 +64,11 @@ CONFIG_BACKUP_APP_SETTING_KEYS: tuple[str, ...] = (
     "messages_include_content",
     "radar_enabled",
     "radar_ignored_patterns",
+    "notification_band_rules",
 )
 
 CONFIG_BACKUP_OPTIONAL_APP_SETTING_DEFAULTS: dict[str, str | None] = {
+    "notification_band_rules": None,
     # Added during backup format v2; accepting absent newer keys keeps older v2 files importable.
     "map_marker_clustering_enabled": "0",
     "map_marker_spiderfy_enabled": "0",

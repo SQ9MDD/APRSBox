@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPSConnection
 import json
 import math
@@ -629,6 +629,7 @@ def _get_notifications_page_data_scoped(*, edit_transport_id: int | None, edit_r
     settings = get_notification_settings(ensure_defaults=False)
     return {
         "notification_settings": settings,
+        "notification_band_interfaces": get_notification_band_interfaces(),
         "notification_transports": transports,
         "notification_transport_type_options": [
             {"value": NOTIFICATION_TRANSPORT_TYPE_WEBHOOK, "label": "Webhook"},
@@ -642,6 +643,95 @@ def _get_notifications_page_data_scoped(*, edit_transport_id: int | None, edit_r
         "notification_has_radar_rules": bool(rules),
         "notification_has_radar_event_logs": bool(radar_logs),
     }
+
+
+def _band_rules() -> dict[str, Any]:
+    try:
+        rules = json.loads(get_app_setting("notification_band_rules") or "{}")
+        return rules if isinstance(rules, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def get_notification_band_interfaces() -> list[dict[str, Any]]:
+    from app.services.band_condition import _monitored_interfaces
+
+    rules = _band_rules()
+    result = []
+    for interface in _monitored_interfaces():
+        rule = rules.get(str(interface["id"])) or {}
+        if not isinstance(rule, dict):
+            rule = {}
+        level = rule.get("level", 5)
+        result.append({**interface, "notify_enabled": rule.get("enabled") is True,
+                       "notify_level": level if level in (3, 4, 5) else 5})
+    return result
+
+
+def save_notification_band_rule(interface_id: int, enabled: bool, level: int) -> None:
+    if level not in (3, 4, 5):
+        raise ValueError("Invalid propagation notification level.")
+    if not any(int(item["id"]) == interface_id for item in get_notification_band_interfaces()):
+        raise ValueError("Propagation interface is not available.")
+    rules = _band_rules()
+    rules[str(interface_id)] = {"enabled": enabled, "level": level}
+    set_app_setting("notification_band_rules", json.dumps(rules))
+    if not enabled:
+        with get_connection() as connection:
+            connection.execute("DELETE FROM notification_band_state WHERE interface_id = ?", (interface_id,))
+    log_event("INFO", "notifications", "Updated propagation notification settings")
+
+
+def evaluate_band_notifications(*, now_utc: datetime | None = None) -> list[dict[str, Any]]:
+    """Evaluate current-hour observations; a gap never counts toward rearming."""
+    from app.services.band_condition import _evaluate_hour, _floor_to_hour
+
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    events = []
+    for interface in get_notification_band_interfaces():
+        if not interface["notify_enabled"]:
+            continue
+        sample = _evaluate_hour(interface_id=int(interface["id"]), interface_name=interface["name"],
+                                band=interface["band"], hour_start=_floor_to_hour(now))
+        level = sample.get("condition_index")
+        with get_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT * FROM notification_band_state WHERE interface_id = ?",
+                                     (interface["id"],)).fetchone()
+            active = bool(row["active"]) if row else False
+            since = datetime.fromisoformat(row["normal_since"]) if row and row["normal_since"] else None
+            last = datetime.fromisoformat(row["last_observed_at"]) if row and row["last_observed_at"] else None
+            if level == 2 and active:
+                if last is None or not timedelta(0) <= now - last <= timedelta(minutes=11):
+                    since = now
+                elif since is None:
+                    since = now
+                if now - since >= timedelta(minutes=30):
+                    active, since = False, None
+            else:
+                since = None
+            triggered = level is not None and level >= interface["notify_level"] and not active
+            if triggered:
+                active = True
+            connection.execute("""INSERT INTO notification_band_state(interface_id, active, normal_since, last_observed_at)
+                VALUES (?, ?, ?, ?) ON CONFLICT(interface_id) DO UPDATE SET active=excluded.active,
+                normal_since=excluded.normal_since, last_observed_at=excluded.last_observed_at""",
+                (interface["id"], int(active), since.isoformat() if since else None, now.isoformat()))
+        if triggered:
+            translator = get_translator(get_app_language())
+            events.append({"event_type": "band_condition", "timestamp": now.isoformat(),
+                           "node": _notification_node_payload(),
+                           "message": translator("Elevated propagation on {interface}: W{level}").format(
+                               interface=interface["name"], level=level),
+                           "data": {"interface_id": interface["id"], "interface": interface["name"],
+                                    "band": interface["band"], "level": level,
+                                    "threshold": interface["notify_level"]}})
+    return events
+
+
+def queue_band_notifications(*, now_utc: datetime | None = None) -> None:
+    for event in evaluate_band_notifications(now_utc=now_utc):
+        _NOTIFICATION_EXECUTOR.submit(_send_notification_event, event)
 
 
 def build_aprs_message_event(

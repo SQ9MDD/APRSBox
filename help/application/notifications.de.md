@@ -44,3 +44,5 @@ Die lokale Station und die aktive APRSBox-Wetterstation werden automatisch ignor
 ## Radar-Ereignislog
 
 Das Log zeigt die letzten Änderungen des Radarstatus: Benachrichtigung gesendet, Wiederholungssperre angelegt und Sperre entfernt, nachdem die Station den Bereich verlassen hat.
+
+Für jede aktive Schnittstelle mit Bandbewertung können Benachrichtigungen bei erhöhter Ausbreitung mit einer Schwelle von W3 bis W5 (Standard W5) aktiviert werden. Eine weitere Benachrichtigung ist nach mindestens 30 Minuten durchgehender W2-Bewertung möglich; fehlende Bewertungen unterbrechen den Zeitraum. Einstellung und Wiederholungssperre gelten je Schnittstelle.

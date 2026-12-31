@@ -4035,6 +4035,31 @@ def notifications_settings_update(
     return templates.TemplateResponse("notifications.html", context, status_code=200 if success else status.HTTP_400_BAD_REQUEST)
 
 
+@router.post("/notifications/band-condition/{interface_id}")
+def notifications_band_condition_update(
+    interface_id: int,
+    request: Request,
+    current_user: UserIdentity = Depends(require_roles("admin", "operator")),
+    enabled: str | None = Form(None),
+    level: int | None = Form(None),
+) -> object:
+    from app.services.notifications import get_notification_band_interfaces, save_notification_band_rule
+
+    try:
+        existing = next((item for item in get_notification_band_interfaces() if item["id"] == interface_id), None)
+        save_notification_band_rule(interface_id, bool(enabled), level if level is not None else (existing or {}).get("notify_level", 5))
+        success, message = True, "Notification settings updated."
+    except ValueError as exc:
+        success, message = False, str(exc)
+    if request.headers.get("x-requested-with", "").lower() == "xmlhttprequest":
+        return JSONResponse({"ok": success, "message" if success else "error": _translate(message),
+                             "reload": success,
+                             "redirect": _path(request, "/notifications#notification-settings") if success else None},
+                            status_code=200 if success else 400)
+    context = _notifications_page_context(request, current_user, flash=message, flash_success=success)
+    return request.app.state.templates.TemplateResponse("notifications.html", context, status_code=200 if success else 400)
+
+
 @router.post("/notifications/transports")
 def notifications_transport_save(
     request: Request,

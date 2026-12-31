@@ -44,3 +44,5 @@ Lokalna stacja oraz aktywna stacja pogodowa APRSBox są pomijane automatycznie.
 ## Log zdarzeń radaru
 
 Log pokazuje ostatnie zmiany stanu radaru: wysłanie powiadomienia, założenie blokady powtórki oraz zdjęcie blokady po wyjściu stacji z zakresu.
+
+Dla każdego aktywnego interfejsu z oceną pasma można włączyć powiadomienia o podniesionych warunkach i wybrać próg W3–W5 (domyślnie W5). Kolejne powiadomienie jest możliwe po co najmniej 30 minutach ciągłej oceny W2; brak oceny przerywa odliczanie. Każdy interfejs ma osobne ustawienie i blokadę.

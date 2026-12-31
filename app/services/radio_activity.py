@@ -211,12 +211,18 @@ class RadioActivityAggregatorService:
 
     async def _run(self) -> None:
         while not self._stop_event.is_set():
-            await asyncio.to_thread(
+            result = await asyncio.to_thread(
                 run_radio_activity_aggregation,
                 state_key=self._state_key,
                 bucket_minutes=self._bucket_minutes,
                 safety_delay_seconds=self._safety_delay_seconds,
             )
+            if not result.get("error"):
+                try:
+                    from app.services.notifications import queue_band_notifications
+                    await asyncio.to_thread(queue_band_notifications)
+                except Exception as exc:
+                    log_event("WARNING", "notifications", f"Propagation notification evaluation failed: {exc}")
             await self._sleep(self._poll_interval)
 
     async def _sleep(self, delay: float) -> None:

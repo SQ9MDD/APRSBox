@@ -44,3 +44,5 @@ The local station and the active APRSBox weather station are ignored automatical
 ## Radar event log
 
 The log shows recent radar state changes: notification sent, repeat block created, and block removed after the station leaves the range.
+
+For each active interface with band assessment, enable elevated propagation notifications and choose a threshold from W3 to W5 (default W5). Another notification is possible after at least 30 minutes of continuous W2 assessment; missing assessments interrupt the countdown. Settings and repeat blocking are independent for each interface.

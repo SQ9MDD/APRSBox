@@ -44,3 +44,5 @@ La estación local y la estación meteorológica activa de APRSBox se omiten aut
 ## Log de eventos del radar
 
 El log muestra cambios recientes del estado del radar: notificación enviada, bloqueo de repetición creado y bloqueo eliminado después de que la estación salga del rango.
+
+Para cada interfaz activa con evaluación de banda se pueden activar avisos de propagación elevada y elegir un umbral de W3 a W5 (por defecto W5). Otro aviso es posible tras al menos 30 minutos de evaluación continua W2; la falta de evaluación interrumpe la cuenta. Cada interfaz tiene su propia configuración y bloqueo de repetición.

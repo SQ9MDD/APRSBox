@@ -331,6 +331,13 @@ CREATE TABLE IF NOT EXISTS notification_radar_rules (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS notification_band_state (
+    interface_id INTEGER PRIMARY KEY REFERENCES modems(id) ON DELETE CASCADE,
+    active INTEGER NOT NULL DEFAULT 0,
+    normal_since TEXT,
+    last_observed_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notification_radar_state (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     rule_id INTEGER NOT NULL,
