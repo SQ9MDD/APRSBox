@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import math
+from time import monotonic
 from statistics import median
 from typing import Any
 
+from app.config import settings
 from app.db import connection_scope, fetch_all, fetch_one, get_connection, utc_now
 from app.services.content import get_station_settings, parse_tnc2_frame
 from app.services.traffic_source import STATISTICS_TRAFFIC_SQL_PREDICATE
@@ -25,6 +28,14 @@ BAND_CONDITION_STATION_HISTORY_DAYS = 35
 
 # Baseline / model readiness
 BAND_CONDITION_BASELINE_DAYS = 28
+# Use complete UTC days; thresholds remain fixed during a day. Quantiles avoid
+# the discontinuous iterative MAD clipping of a multimodal distance sample.
+BAND_CONDITION_BASELINE_SMOOTH_DAYS = 7
+BAND_CONDITION_FAR_PERCENTILE = 0.90
+BAND_CONDITION_VERY_FAR_PERCENTILE = 0.97
+BAND_CONDITION_DISTANCE_MARGIN = 1.10
+BAND_CONDITION_VERY_FAR_MIN_RATIO = 1.25
+BAND_CONDITION_RARE_DIRECT_FRACTION = 0.10
 BAND_CONDITION_BASELINE_SAME_HOUR_BLEND_START_ROWS = 7
 BAND_CONDITION_BASELINE_SAME_HOUR_FULL_ROWS = 14
 BAND_CONDITION_MIN_MODEL_HOURS = 24
@@ -42,6 +53,8 @@ BAND_CONDITION_IGNORE_THIRD_PARTY = True
 BAND_CONDITION_MOBILE_HISTORY_MIN_HOURS = 2
 BAND_CONDITION_PROFILE_REPEATABLE_MIN_HOURS = 2
 BAND_CONDITION_CONFIRM_SEGMENTS = 3
+BAND_CONDITION_CONFIRM_POSITION_SEGMENTS = 2
+BAND_CONDITION_MODEL_VERSION = 2
 
 # Distance model
 #
@@ -49,31 +62,21 @@ BAND_CONDITION_CONFIRM_SEGMENTS = 3
 # The baseline sample contains one distance per unique station, so stations
 # beaconing more often do not receive a larger statistical weight.
 #
-# Obvious long-distance outliers are removed from the baseline with a robust
-# median/MAD fence.  These are internal model constants, not user settings.
+# Robust percentiles retain natural local and distant station populations.
+# MAD is reported for diagnostics; it does not discard the distant group.
 BAND_CONDITION_DISTANCE_PERCENTILE = 0.90
 BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS = 8
 BAND_CONDITION_BASELINE_MAD_SCALE = 1.4826
-BAND_CONDITION_BASELINE_FAR_MAD_Z = 3.5
-BAND_CONDITION_BASELINE_VERY_FAR_MAD_Z = 5.0
-BAND_CONDITION_BASELINE_OUTLIER_PASSES = 2
 
 # New geographic area detection
 BAND_CONDITION_NEW_AREA_CELL_DEGREES = 0.5
-BAND_CONDITION_NEW_AREA_HISTORY_DIVISOR = 20
-BAND_CONDITION_NEW_AREA_MIN_HISTORY_HOURS = 1
 
 # Level 3 - Moderate opening
-BAND_CONDITION_LEVEL3_COUNT_RATIO = 0.35
-BAND_CONDITION_LEVEL3_COUNT_MIN_EXTRA = 2.0
-BAND_CONDITION_LEVEL3_REACH_RATIO = 1.30
 BAND_CONDITION_LEVEL3_MIN_CONFIRMED_FAR = 1
 
 # Level 4 - Strong opening
 BAND_CONDITION_LEVEL4_MIN_CONFIRMED_VERY_FAR = 2
 BAND_CONDITION_LEVEL4_MIN_CONFIRMED_FAR = 2
-BAND_CONDITION_LEVEL4_FAR_REACH_RATIO = 1.60
-BAND_CONDITION_LEVEL4_MIN_FAR_FOR_REACH = 2
 
 # Level 5 - Very strong opening
 BAND_CONDITION_LEVEL5_MIN_VERY_FAR = 3
@@ -138,9 +141,9 @@ CONDITION_SUMMARIES = {
     0: "Usual fixed stations have largely disappeared despite continuing RF activity.",
     1: "Fewer usual fixed stations are audible, especially near the normal coverage edge.",
     2: "The audible fixed-station footprint is close to its learned normal range.",
-    3: "More fixed stations or a wider footprint than usual are currently visible.",
-    4: "Distant fixed stations provide clear evidence of a strong propagation opening.",
-    5: "Many very distant fixed stations across several areas indicate a very strong opening.",
+    3: "A rarely heard distant station was confirmed directly.",
+    4: "Multiple rarely heard distant stations were confirmed directly.",
+    5: "Several rarely heard very distant stations were confirmed directly across multiple areas.",
 }
 CONDITION_TONES = {
     0: "bad",
@@ -220,13 +223,19 @@ def _parse_coordinate(value: Any) -> float | None:
     return parsed
 
 
+def _valid_position(latitude: float | None, longitude: float | None) -> bool:
+    return (latitude is not None and longitude is not None
+            and -90 <= latitude <= 90 and -180 <= longitude <= 180
+            and (latitude != 0.0 or longitude != 0.0))
+
+
 def _distance_km(
     latitude_a: float | None,
     longitude_a: float | None,
     latitude_b: float | None,
     longitude_b: float | None,
 ) -> float | None:
-    if None in {latitude_a, longitude_a, latitude_b, longitude_b}:
+    if not _valid_position(latitude_a, longitude_a) or not _valid_position(latitude_b, longitude_b):
         return None
     earth_radius_km = 6371.0
     phi_1 = math.radians(float(latitude_a))
@@ -288,68 +297,6 @@ def _robust_distance_spread(values: list[float]) -> tuple[float | None, float | 
             spread = (q75 - q25) / 1.349
 
     return center, mad, spread if spread > 0.0 else None
-
-
-def _clean_baseline_distances(values: list[float]) -> dict[str, Any]:
-    """Build an automatically learned distance envelope from baseline stations."""
-    working = sorted(
-        float(value)
-        for value in values
-        if math.isfinite(float(value)) and float(value) >= 0.0
-    )
-    raw_count = len(working)
-
-    if raw_count < BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS:
-        return {
-            "raw": working,
-            "cleaned": working,
-            "raw_count": raw_count,
-            "cleaned_count": raw_count,
-            "median_km": float(median(working)) if working else None,
-            "mad_km": None,
-            "spread_km": None,
-            "far_threshold_km": None,
-            "very_far_threshold_km": None,
-        }
-
-    # Remove only upper-tail outliers.  Very short paths are harmless for a
-    # propagation reach model and should remain part of the local RF footprint.
-    for _ in range(max(1, int(BAND_CONDITION_BASELINE_OUTLIER_PASSES))):
-        center, mad, spread = _robust_distance_spread(working)
-        if center is None or spread is None:
-            break
-        upper_fence = center + (BAND_CONDITION_BASELINE_FAR_MAD_Z * spread)
-        cleaned = [value for value in working if value <= upper_fence]
-        if len(cleaned) < BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS or len(cleaned) == len(working):
-            break
-        working = cleaned
-
-    center, mad, spread = _robust_distance_spread(working)
-    far_threshold = None
-    very_far_threshold = None
-    if (
-        center is not None
-        and spread is not None
-        and len(working) >= BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS
-    ):
-        far_threshold = center + (BAND_CONDITION_BASELINE_FAR_MAD_Z * spread)
-        very_far_threshold = center + (BAND_CONDITION_BASELINE_VERY_FAR_MAD_Z * spread)
-
-    return {
-        "raw": sorted(
-            float(value)
-            for value in values
-            if math.isfinite(float(value)) and float(value) >= 0.0
-        ),
-        "cleaned": working,
-        "raw_count": raw_count,
-        "cleaned_count": len(working),
-        "median_km": center,
-        "mad_km": mad,
-        "spread_km": spread,
-        "far_threshold_km": far_threshold,
-        "very_far_threshold_km": very_far_threshold,
-    }
 
 
 def _geographic_cell(latitude: float | None, longitude: float | None) -> str:
@@ -487,6 +434,10 @@ def aggregate_band_condition_parsed_bucket(
                 "latitude": None,
                 "longitude": None,
                 "distance_km": None,
+                "direct_latitude": None,
+                "direct_longitude": None,
+                "direct_distance_km": None,
+                "direct_position_segment_mask": 0,
             },
         )
         classification = str(parsed.get("classification") or "").strip().lower()
@@ -494,11 +445,12 @@ def aggregate_band_condition_parsed_bucket(
             observation["mobile_hint"] = 1
         elif classification == "fixed":
             observation["fixed_hint"] = 1
-        if _path_is_direct(parsed.get("logical_path") or parsed.get("path")):
+        is_direct = _path_is_direct(parsed.get("logical_path") or parsed.get("path"))
+        if is_direct:
             observation["direct_segment_mask"] |= segment_mask
         latitude = _parse_coordinate(aprs_data.get("latitude"))
         longitude = _parse_coordinate(aprs_data.get("longitude"))
-        if latitude is not None and longitude is not None:
+        if _valid_position(latitude, longitude):
             observation["latitude"] = latitude
             observation["longitude"] = longitude
             observation["distance_km"] = _distance_km(
@@ -507,6 +459,11 @@ def aggregate_band_condition_parsed_bucket(
                 latitude,
                 longitude,
             )
+            if is_direct and observation["distance_km"] is not None:
+                observation["direct_latitude"] = latitude
+                observation["direct_longitude"] = longitude
+                observation["direct_distance_km"] = observation["distance_km"]
+                observation["direct_position_segment_mask"] |= segment_mask
     if not grouped:
         return {"frames": parsed_frames, "stations": 0}
     timestamp = utc_now()
@@ -517,9 +474,10 @@ def aggregate_band_condition_parsed_bucket(
                 INSERT INTO band_condition_station_hours (
                     hour_start_utc, interface_id, interface_name, band, station_key,
                     segment_mask, direct_segment_mask, fixed_hint, mobile_hint,
-                    latitude, longitude, distance_km, updated_at
+                    latitude, longitude, distance_km, direct_latitude, direct_longitude, direct_distance_km,
+                    direct_position_segment_mask, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(hour_start_utc, interface_id, band, station_key) DO UPDATE SET
                     interface_name = excluded.interface_name,
                     segment_mask = band_condition_station_hours.segment_mask | excluded.segment_mask,
@@ -529,6 +487,10 @@ def aggregate_band_condition_parsed_bucket(
                     latitude = COALESCE(excluded.latitude, band_condition_station_hours.latitude),
                     longitude = COALESCE(excluded.longitude, band_condition_station_hours.longitude),
                     distance_km = COALESCE(excluded.distance_km, band_condition_station_hours.distance_km),
+                    direct_latitude = COALESCE(excluded.direct_latitude, band_condition_station_hours.direct_latitude),
+                    direct_longitude = COALESCE(excluded.direct_longitude, band_condition_station_hours.direct_longitude),
+                    direct_distance_km = COALESCE(excluded.direct_distance_km, band_condition_station_hours.direct_distance_km),
+                    direct_position_segment_mask = band_condition_station_hours.direct_position_segment_mask | excluded.direct_position_segment_mask,
                     updated_at = excluded.updated_at
                 """,
                 (
@@ -544,6 +506,10 @@ def aggregate_band_condition_parsed_bucket(
                     observation["latitude"],
                     observation["longitude"],
                     observation["distance_km"],
+                    observation["direct_latitude"],
+                    observation["direct_longitude"],
+                    observation["direct_distance_km"],
+                    observation["direct_position_segment_mask"],
                     timestamp,
                 ),
             )
@@ -557,6 +523,10 @@ def _station_rows_for_hour(interface_id: int, band: str, hour_start: datetime) -
             current.station_key,
             current.segment_mask,
             current.direct_segment_mask,
+            current.direct_latitude,
+            current.direct_longitude,
+            current.direct_distance_km,
+            current.direct_position_segment_mask,
             current.fixed_hint,
             current.mobile_hint,
             COALESCE(current.latitude, profile.latitude) AS latitude,
@@ -589,6 +559,14 @@ def _station_rows_for_hour(interface_id: int, band: str, hour_start: datetime) -
             and historical_mobile >= BAND_CONDITION_MOBILE_HISTORY_MIN_HOURS
         ):
             continue
+        latitude = _parse_coordinate(item.get("latitude"))
+        longitude = _parse_coordinate(item.get("longitude"))
+        try:
+            distance = float(item.get("distance_km"))
+        except (TypeError, ValueError):
+            distance = None
+        if not _valid_position(latitude, longitude) or distance is None or not math.isfinite(distance) or distance < 0:
+            item["latitude"] = item["longitude"] = item["distance_km"] = None
         result.append(item)
     return result
 
@@ -654,86 +632,97 @@ def _blend_optional_number(
 
 
 
-def _baseline_station_distances(
-    interface_id: int,
-    band: str,
-    baseline_rows: list[dict[str, Any]],
-) -> list[float]:
-    """Return one representative distance per unique baseline station.
+def _direct_distance_baseline(interface_id: int, band: str, hour_start: datetime) -> dict[str, Any]:
+    """Cache the completed-day model briefly; late data can still update it."""
+    end = _floor_to_hour(hour_start).replace(hour=0)
+    return _direct_distance_baseline_cached(
+        int(interface_id), normalize_band(band), end.isoformat(),
+        str(settings.database_path.resolve()), int(monotonic() // 60),
+    )
 
-    Using one value per station prevents beacon frequency and the number of
-    baseline hours in which a station appears from biasing the learned reach.
+
+@lru_cache(maxsize=32)
+def _direct_distance_baseline_cached(
+    interface_id: int, band: str, end_iso: str, database_path: str, cache_minute: int,
+) -> dict[str, Any]:
+    """Use complete UTC days and one distance per station; legacy positions are estimates.
+
+    Stored legacy coordinates have no packet provenance. They can seed a baseline,
+    but never qualify a current observation as a confirmed direct position.
+    The path and minute are part of the cache key for isolation and bounded staleness.
     """
-    baseline_hours = {
-        str(row.get("hour_start_utc") or "").strip()
-        for row in baseline_rows
-        if str(row.get("hour_start_utc") or "").strip()
-    }
-    if not baseline_hours:
-        return []
-
-    # A 28-day baseline contains at most 672 hourly values, which stays below
-    # SQLite's common parameter limit.  Keep a little headroom and split if the
-    # retention/model parameters are changed later.
-    hours = sorted(baseline_hours)
-    station_distances: dict[str, list[float]] = {}
-
-    for offset in range(0, len(hours), 800):
-        chunk = hours[offset : offset + 800]
-        placeholders = ", ".join("?" for _ in chunk)
-        rows = fetch_all(
-            f"""
-            SELECT
-                current.station_key,
-                current.distance_km,
-                current.mobile_hint,
-                COALESCE(profile.fixed_hours, 0) AS historical_fixed_hours,
-                COALESCE(profile.mobile_hours, 0) AS historical_mobile_hours
-            FROM band_condition_station_hours AS current
-            LEFT JOIN band_condition_station_profiles AS profile
-              ON profile.interface_id = current.interface_id
-             AND profile.band = current.band
-             AND profile.station_key = current.station_key
-            WHERE current.interface_id = ?
-              AND current.band = ?
-              AND current.hour_start_utc IN ({placeholders})
-              AND current.distance_km IS NOT NULL
-            """,
-            (
-                int(interface_id),
-                normalize_band(band),
-                *chunk,
-            ),
-        )
-        for row in rows:
-            item = dict(row)
-            if bool(item.get("mobile_hint")):
-                continue
-            historical_mobile = int(item.get("historical_mobile_hours") or 0)
-            historical_fixed = int(item.get("historical_fixed_hours") or 0)
-            if (
-                historical_mobile > historical_fixed
-                and historical_mobile >= BAND_CONDITION_MOBILE_HISTORY_MIN_HOURS
-            ):
-                continue
-            try:
-                distance = float(item["distance_km"])
-            except (TypeError, ValueError):
-                continue
-            if not math.isfinite(distance) or distance < 0.0:
-                continue
-            station_key = str(item.get("station_key") or "").strip().upper()
-            if not station_key:
-                continue
-            station_distances.setdefault(station_key, []).append(distance)
-
-    # A fixed station should have an effectively constant distance, but median
-    # also makes this robust against stale/moved position reports.
-    return [
-        float(median(values))
-        for values in station_distances.values()
-        if values
-    ]
+    del database_path, cache_minute
+    end = datetime.fromisoformat(end_iso)
+    start = end - timedelta(days=BAND_CONDITION_BASELINE_DAYS)
+    oldest = start - timedelta(days=BAND_CONDITION_BASELINE_SMOOTH_DAYS - 1)
+    rows = fetch_all(
+        """
+        SELECT s.hour_start_utc, s.station_key, s.direct_segment_mask, s.mobile_hint,
+               s.latitude, s.longitude, s.distance_km,
+               s.direct_latitude, s.direct_longitude, s.direct_distance_km,
+               COALESCE(p.fixed_hours, 0) AS fixed_hours,
+               COALESCE(p.mobile_hours, 0) AS mobile_hours
+        FROM band_condition_station_hours s
+        LEFT JOIN band_condition_station_profiles p
+          ON p.interface_id=s.interface_id AND p.band=s.band AND p.station_key=s.station_key
+        WHERE s.interface_id=? AND s.band=? AND s.hour_start_utc>=? AND s.hour_start_utc<?
+          AND s.direct_segment_mask > 0
+        """, (int(interface_id), normalize_band(band), oldest.isoformat(), end.isoformat()),
+    )
+    observations: dict[str, list[tuple[str, float | None]]] = {}
+    direct_hours: dict[str, int] = {}
+    for row in rows:
+        item = dict(row)
+        if item['mobile_hint'] or (item['mobile_hours'] > item['fixed_hours']
+                                  and item['mobile_hours'] >= BAND_CONDITION_MOBILE_HISTORY_MIN_HOURS):
+            continue
+        key = str(item['station_key'] or '').strip().upper()
+        if not key:
+            continue
+        observed_at = str(item['hour_start_utc'])
+        if observed_at >= start.isoformat():
+            direct_hours[key] = direct_hours.get(key, 0) + 1
+        if item['direct_distance_km'] is not None:
+            lat, lon, distance = item['direct_latitude'], item['direct_longitude'], item['direct_distance_km']
+        else:
+            lat, lon, distance = item['latitude'], item['longitude'], item['distance_km']
+        lat, lon = _parse_coordinate(lat), _parse_coordinate(lon)
+        try:
+            distance = float(distance)
+        except (TypeError, ValueError):
+            distance = None
+        if distance is not None and (not _valid_position(lat, lon) or not math.isfinite(distance) or distance < 0):
+            distance = None
+        observations.setdefault(key, []).append((observed_at, distance))
+    daily_models: list[tuple[float, float]] = []
+    values: list[float] = []
+    for offset in range(BAND_CONDITION_BASELINE_SMOOTH_DAYS):
+        day_end = end - timedelta(days=offset)
+        day_start = day_end - timedelta(days=BAND_CONDITION_BASELINE_DAYS)
+        lo, hi = day_start.isoformat(), day_end.isoformat()
+        sample = []
+        for station_rows in observations.values():
+            station_window = [value for stamp, value in station_rows if lo <= stamp < hi]
+            positioned = [value for value in station_window if value is not None]
+            if len(station_window) >= BAND_CONDITION_PROFILE_REPEATABLE_MIN_HOURS and positioned:
+                sample.append(float(median(positioned)))
+        if offset == 0:
+            values = sample
+        if len(sample) >= BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS:
+            p90 = _percentile(sample, BAND_CONDITION_FAR_PERCENTILE)
+            p97 = _percentile(sample, BAND_CONDITION_VERY_FAR_PERCENTILE)
+            if p90 is not None and p97 is not None:
+                daily_models.append((p90, p97))
+    smoothed_p90 = float(median([m[0] for m in daily_models])) if daily_models else None
+    smoothed_p97 = float(median([m[1] for m in daily_models])) if daily_models else None
+    data = fetch_one("""SELECT COUNT(*) AS total,
+        SUM(CASE WHEN fixed_station_count>0 THEN 1 ELSE 0 END) AS n FROM band_condition_hourly
+        WHERE interface_id=? AND band=? AND hour_start_utc>=? AND hour_start_utc<?""", (int(interface_id), normalize_band(band), start.isoformat(), end.isoformat()))
+    return {'distances': values, 'direct_hours': direct_hours,
+            'data_hours': int(data['n'] or 0) if data else 0,
+            'hour_count': int(data['total'] or 0) if data else 0,
+            'smoothed_p90': smoothed_p90, 'smoothed_p97': smoothed_p97,
+            'start': start.isoformat(), 'end': end.isoformat()}
 
 
 def _history_summary(interface_id: int, band: str, hour_start: datetime) -> dict[str, Any]:
@@ -813,7 +802,7 @@ def _model_progress(interface_id: int, band: str, hour_start: datetime, *, model
     if not model_ready:
         stage_label = "Collecting data"
         stage_summary = (
-            "The first assessment appears after 24 hours. At first it will intentionally have low confidence."
+            "The assessment requires history, enough reference stations, and a valid direct position."
         )
     elif history_span_hours < BAND_CONDITION_MATURITY_EARLY_DAYS * 24:
         stage_label = "Initial assessment"
@@ -874,10 +863,6 @@ def _score_condition(
         return None, "no_rf_activity"
 
     normal_count = max(0.0, float(normal_station_count))
-    count_lift_threshold = normal_count + max(
-        BAND_CONDITION_LEVEL3_COUNT_MIN_EXTRA,
-        normal_count * BAND_CONDITION_LEVEL3_COUNT_RATIO,
-    )
     reach_ratio = 1.0
     if current_p90_distance_km is not None and normal_p90_distance_km and normal_p90_distance_km > 0:
         reach_ratio = current_p90_distance_km / normal_p90_distance_km
@@ -898,19 +883,8 @@ def _score_condition(
         return 4, "confirmed_very_far"
     if confirmed_far_station_count >= BAND_CONDITION_LEVEL4_MIN_CONFIRMED_FAR:
         return 4, "multiple_confirmed_far"
-    if (
-        far_station_count >= BAND_CONDITION_LEVEL4_MIN_FAR_FOR_REACH
-        and confirmed_far_station_count >= 1
-        and reach_ratio >= BAND_CONDITION_LEVEL4_FAR_REACH_RATIO
-    ):
-        return 4, "far_with_strong_reach_lift"
-
-    if fixed_station_count >= count_lift_threshold:
-        return 3, "station_count_lift"
     if confirmed_far_station_count >= BAND_CONDITION_LEVEL3_MIN_CONFIRMED_FAR:
         return 3, "confirmed_far"
-    if far_station_count >= 1 and reach_ratio >= BAND_CONDITION_LEVEL3_REACH_RATIO:
-        return 3, "reach_lift"
 
     if (
         normal_count >= BAND_CONDITION_DEGRADED_MIN_NORMAL_COUNT
@@ -1037,17 +1011,21 @@ def _evaluate_hour(
     # heard directly by this receiver. They remain visible in service totals,
     # but cannot by themselves raise the propagation assessment.
     direct_distances = [
-        float(row["distance_km"])
+        float(row["direct_distance_km"])
         for row in station_rows
-        if row.get("distance_km") is not None
-        and float(row["distance_km"]) >= 0
-        and int(row.get("direct_segment_mask") or 0) > 0
+        if row.get("direct_distance_km") is not None
+        and math.isfinite(float(row["direct_distance_km"]))
+        and float(row["direct_distance_km"]) >= 0
+        and _valid_position(_parse_coordinate(row.get("direct_latitude")), _parse_coordinate(row.get("direct_longitude")))
+        and int(row.get("direct_position_segment_mask") or 0) > 0
     ]
     scoring_p90_distance = _percentile(direct_distances, BAND_CONDITION_DISTANCE_PERCENTILE)
     confirmed_distances = [
-        float(row["distance_km"])
+        float(row["direct_distance_km"])
         for row in station_rows
-        if row.get("distance_km") is not None
+        if row.get("direct_distance_km") is not None
+        and _valid_position(_parse_coordinate(row.get("direct_latitude")), _parse_coordinate(row.get("direct_longitude")))
+        and _bit_count(row.get("direct_position_segment_mask")) >= BAND_CONDITION_CONFIRM_POSITION_SEGMENTS
         and _bit_count(row.get("direct_segment_mask")) >= BAND_CONDITION_CONFIRM_SEGMENTS
     ]
     max_confirmed_distance = max(confirmed_distances) if confirmed_distances else None
@@ -1071,117 +1049,50 @@ def _evaluate_hour(
         or 0.0
     )
 
-    # Learn the RF reach from the stations that actually form this receiver's
-    # baseline.  Each callsign contributes only once.  Strong upper-tail
-    # outliers are removed with median/MAD before thresholds are calculated.
-    broad_baseline_station_distances = _baseline_station_distances(
-        interface_id,
-        normalized_band,
-        baseline_candidates,
-    )
-    same_hour_baseline_station_distances = _baseline_station_distances(
-        interface_id,
-        normalized_band,
-        same_hour_baseline,
-    )
-    broad_baseline_distance_model = _clean_baseline_distances(broad_baseline_station_distances)
-    same_hour_baseline_distance_model = _clean_baseline_distances(same_hour_baseline_station_distances)
-    broad_normal_p90_distance = _percentile(
-        list(broad_baseline_distance_model["cleaned"]),
-        BAND_CONDITION_DISTANCE_PERCENTILE,
-    )
-    same_hour_normal_p90_distance = _percentile(
-        list(same_hour_baseline_distance_model["cleaned"]),
-        BAND_CONDITION_DISTANCE_PERCENTILE,
-    )
-    normal_p90_distance = _blend_optional_number(
-        broad_normal_p90_distance,
-        same_hour_normal_p90_distance,
-        same_hour_weight,
-    )
-    moderate_far_threshold = _blend_optional_number(
-        broad_baseline_distance_model["far_threshold_km"],
-        same_hour_baseline_distance_model["far_threshold_km"],
-        same_hour_weight,
-    )
-    very_far_threshold = _blend_optional_number(
-        broad_baseline_distance_model["very_far_threshold_km"],
-        same_hour_baseline_distance_model["very_far_threshold_km"],
-        same_hour_weight,
-    )
-    baseline_distance_model = {
-        "raw_count": int(
-            round(
-                _blend_optional_number(
-                    float(broad_baseline_distance_model["raw_count"]),
-                    float(same_hour_baseline_distance_model["raw_count"]),
-                    same_hour_weight,
-                )
-                or 0.0
-            )
-        ),
-        "cleaned_count": int(
-            round(
-                _blend_optional_number(
-                    float(broad_baseline_distance_model["cleaned_count"]),
-                    float(same_hour_baseline_distance_model["cleaned_count"]),
-                    same_hour_weight,
-                )
-                or 0.0
-            )
-        ),
-        "median_km": _blend_optional_number(
-            broad_baseline_distance_model["median_km"],
-            same_hour_baseline_distance_model["median_km"],
-            same_hour_weight,
-        ),
-        "mad_km": _blend_optional_number(
-            broad_baseline_distance_model["mad_km"],
-            same_hour_baseline_distance_model["mad_km"],
-            same_hour_weight,
-        ),
-        "spread_km": _blend_optional_number(
-            broad_baseline_distance_model["spread_km"],
-            same_hour_baseline_distance_model["spread_km"],
-            same_hour_weight,
-        ),
-    }
-    far_rows = [
-        row
-        for row in station_rows
-        if moderate_far_threshold is not None
-        and row.get("distance_km") is not None
-        and int(row.get("direct_segment_mask") or 0) > 0
-        and float(row["distance_km"]) >= moderate_far_threshold
-    ]
-    very_far_rows = [
-        row
-        for row in station_rows
-        if very_far_threshold is not None
-        and row.get("distance_km") is not None
-        and int(row.get("direct_segment_mask") or 0) > 0
-        and float(row["distance_km"]) >= very_far_threshold
-    ]
-    confirmed_far_count = sum(
-        1
-        for row in far_rows
-        if _bit_count(row.get("direct_segment_mask")) >= BAND_CONDITION_CONFIRM_SEGMENTS
-    )
-    confirmed_very_far_count = sum(
-        1
-        for row in very_far_rows
-        if _bit_count(row.get("direct_segment_mask")) >= BAND_CONDITION_CONFIRM_SEGMENTS
-    )
-    rarity_limit = max(
-        BAND_CONDITION_NEW_AREA_MIN_HISTORY_HOURS,
-        len(baseline_candidates) // max(1, BAND_CONDITION_NEW_AREA_HISTORY_DIVISOR),
-    )
-    new_cells = {
-        _geographic_cell(_parse_coordinate(row.get("latitude")), _parse_coordinate(row.get("longitude")))
-        for row in far_rows
-        if int(row.get("historical_hours") or 0) <= rarity_limit
-    }
-    new_cells.discard("")
+    # Anchor to the previous complete UTC day: the same historical window is
+    # used all day, preventing a time-of-day sample switch from moving thresholds.
+    baseline = _direct_distance_baseline(interface_id, normalized_band, hour)
+    baseline_distances = baseline['distances']
+    baseline_center, baseline_mad, baseline_spread = _robust_distance_spread(baseline_distances)
+    normal_p90_distance = baseline['smoothed_p90']
+    baseline_p97 = baseline['smoothed_p97']
+    if len(baseline_distances) >= BAND_CONDITION_BASELINE_DISTANCE_MIN_STATIONS and normal_p90_distance is not None and baseline_p97 is not None:
+        moderate_far_threshold = normal_p90_distance * BAND_CONDITION_DISTANCE_MARGIN
+        very_far_threshold = max(baseline_p97 * BAND_CONDITION_DISTANCE_MARGIN,
+                                 moderate_far_threshold * BAND_CONDITION_VERY_FAR_MIN_RATIO)
+    else:
+        moderate_far_threshold = very_far_threshold = None
+    baseline_distance_model = {'raw_count': len(baseline_distances), 'cleaned_count': len(baseline_distances),
+                               'median_km': baseline_center, 'mad_km': baseline_mad,
+                               'spread_km': baseline_spread}
+    # Only coordinates from a directly received position in this hour can
+    # establish new reach. Legacy rows remain useful for the baseline alone.
+    far_rows = [row for row in station_rows
+        if moderate_far_threshold is not None and row.get('direct_distance_km') is not None
+        and _valid_position(_parse_coordinate(row.get('direct_latitude')), _parse_coordinate(row.get('direct_longitude')))
+        and int(row.get('direct_position_segment_mask') or 0) > 0
+        and math.isfinite(float(row['direct_distance_km']))
+        and float(row['direct_distance_km']) >= moderate_far_threshold]
+    very_far_rows = [row for row in far_rows
+        if very_far_threshold is not None and float(row['direct_distance_km']) >= very_far_threshold]
+    confirmed_far_rows = [row for row in far_rows
+        if _bit_count(row.get('direct_segment_mask')) >= BAND_CONDITION_CONFIRM_SEGMENTS
+        and _bit_count(row.get('direct_position_segment_mask')) >= BAND_CONDITION_CONFIRM_POSITION_SEGMENTS]
+    confirmed_very_far_rows = [row for row in very_far_rows
+        if _bit_count(row.get('direct_segment_mask')) >= BAND_CONDITION_CONFIRM_SEGMENTS
+        and _bit_count(row.get('direct_position_segment_mask')) >= BAND_CONDITION_CONFIRM_POSITION_SEGMENTS]
+    # A regularly heard station is part of the norm, not evidence of an opening.
+    rarity_limit = max(1, int(baseline['data_hours'] * BAND_CONDITION_RARE_DIRECT_FRACTION))
+    def is_rare(row: dict[str, Any]) -> bool:
+        return baseline['direct_hours'].get(str(row['station_key']).strip().upper(), 0) <= rarity_limit
+    rare_far_rows = [row for row in confirmed_far_rows if is_rare(row)]
+    rare_very_far_rows = [row for row in confirmed_very_far_rows if is_rare(row)]
+    new_cells = {_geographic_cell(_parse_coordinate(row.get('direct_latitude')),
+                                  _parse_coordinate(row.get('direct_longitude')))
+                 for row in rare_far_rows}
+    new_cells.discard('')
+    confirmed_far_count = len(confirmed_far_rows)
+    confirmed_very_far_count = len(confirmed_very_far_rows)
     history = _history_summary(interface_id, normalized_band, hour)
     history_hours = int(history.get("history_hours") or 0)
     data_hours = int(history.get("data_hours") or 0)
@@ -1225,19 +1136,23 @@ def _evaluate_hour(
         history_hours >= BAND_CONDITION_MIN_MODEL_HOURS
         and history_span_hours >= BAND_CONDITION_MIN_MODEL_HOURS
         and len(baseline_candidates) >= BAND_CONDITION_MIN_BASELINE_ROWS
+        and baseline['data_hours'] >= BAND_CONDITION_MIN_BASELINE_ROWS
+        and moderate_far_threshold is not None
     )
     condition_index = None
     score_reason = "model_not_ready"
-    if model_ready:
+    if model_ready and not direct_distances and rx_total > 0:
+        score_reason = "awaiting_direct_position"
+    elif model_ready:
         condition_index, score_reason = _score_condition(
             fixed_station_count=fixed_station_count,
             normal_station_count=normal_station_count,
             current_p90_distance_km=scoring_p90_distance,
             normal_p90_distance_km=normal_p90_distance,
-            far_station_count=len(far_rows),
-            confirmed_far_station_count=confirmed_far_count,
-            very_far_station_count=len(very_far_rows),
-            confirmed_very_far_station_count=confirmed_very_far_count,
+            far_station_count=len(rare_far_rows),
+            confirmed_far_station_count=len(rare_far_rows),
+            very_far_station_count=len(rare_very_far_rows),
+            confirmed_very_far_station_count=len(rare_very_far_rows),
             new_area_count=len(new_cells),
             rx_total=rx_total,
         )
@@ -1255,8 +1170,11 @@ def _evaluate_hour(
     label = CONDITION_LABELS.get(condition_index, "Collecting data")
     summary = CONDITION_SUMMARIES.get(
         condition_index,
-        "The first assessment will appear after 24 hours of monitored RF data.",
+        "The assessment requires history, enough reference stations, and a valid direct position.",
     )
+    if condition_index is None and model_ready and rx_total > 0 and not direct_distances:
+        label = "Awaiting direct position"
+        summary = "Waiting for a valid position received directly from a station."
     if condition_index is None and model_ready and rx_total <= 0:
         label = "No current RF data"
         summary = "The model is ready, but there is not enough current RF activity for an assessment."
@@ -1285,7 +1203,7 @@ def _evaluate_hour(
         "max_confirmed_distance_km": _rounded(max_confirmed_distance),
         "normal_station_count": round(normal_station_count, 1),
         "normal_p90_distance_km": _rounded(normal_p90_distance),
-        "baseline_hour_count": len(baseline_candidates),
+        "baseline_hour_count": baseline['hour_count'],
         "baseline_distance_station_count": int(baseline_distance_model["raw_count"]),
         "baseline_distance_clean_station_count": int(baseline_distance_model["cleaned_count"]),
         "baseline_distance_median_km": _rounded(baseline_distance_model["median_km"]),
@@ -1295,8 +1213,16 @@ def _evaluate_hour(
         "very_far_threshold_km": _rounded(very_far_threshold),
         "far_station_count": len(far_rows),
         "confirmed_far_station_count": confirmed_far_count,
+        "rare_confirmed_far_station_count": len(rare_far_rows),
         "very_far_station_count": len(very_far_rows),
         "confirmed_very_far_station_count": confirmed_very_far_count,
+        "rare_confirmed_very_far_station_count": len(rare_very_far_rows),
+        "rare_confirmed_stations": [
+            {"station_key": str(row["station_key"]), "distance_km": _rounded(row["direct_distance_km"])}
+            for row in sorted(rare_far_rows, key=lambda row: float(row["direct_distance_km"]), reverse=True)[:20]
+        ],
+        "distance_baseline_start_utc": baseline['start'],
+        "distance_baseline_end_utc": baseline['end'],
         "new_area_count": len(new_cells),
         "current_segment_count": current_segment_count,
         "rx_total": rx_total,
@@ -1309,14 +1235,14 @@ def _save_hourly_evaluation(evaluation: dict[str, Any]) -> bool:
             """
             INSERT OR IGNORE INTO band_condition_hourly (
                 hour_start_utc, interface_id, interface_name, band,
-                condition_index, confidence_score,
+                condition_index, model_version, confidence_score,
                 fixed_station_count, positioned_station_count, direct_station_count,
                 median_distance_km, p90_distance_km, max_confirmed_distance_km,
                 normal_station_count, normal_p90_distance_km,
                 far_station_count, very_far_station_count, new_area_count,
                 history_hours, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 evaluation["hour_start_utc"],
@@ -1324,6 +1250,7 @@ def _save_hourly_evaluation(evaluation: dict[str, Any]) -> bool:
                 evaluation["interface_name"],
                 evaluation["band"],
                 evaluation["condition_index"],
+                BAND_CONDITION_MODEL_VERSION,
                 evaluation["confidence_score"],
                 evaluation["fixed_station_count"],
                 evaluation["positioned_station_count"],
@@ -1406,6 +1333,7 @@ def _update_hourly_evaluation(evaluation: dict[str, Any]) -> bool:
             UPDATE band_condition_hourly
             SET interface_name = ?,
                 condition_index = ?,
+                model_version = 2,
                 confidence_score = ?,
                 fixed_station_count = ?,
                 positioned_station_count = ?,
@@ -1460,8 +1388,14 @@ def _repair_recent_unscored_hours(*, now_utc: datetime, limit: int = 72) -> int:
               AND band = ?
               AND hour_start_utc >= ?
               AND condition_index IS NULL
+              AND model_version = 2
               AND history_hours >= ?
               AND fixed_station_count > 0
+              AND EXISTS (SELECT 1 FROM band_condition_station_hours s
+                  WHERE s.hour_start_utc = band_condition_hourly.hour_start_utc
+                    AND s.interface_id = band_condition_hourly.interface_id
+                    AND s.band = band_condition_hourly.band
+                    AND s.direct_position_segment_mask > 0)
             ORDER BY hour_start_utc ASC
             LIMIT ?
             """,
@@ -1578,7 +1512,7 @@ def _latest_saved_snapshot(
     item = dict(row)
     condition_index = item.get("condition_index")
     condition_index = int(condition_index) if condition_index is not None else None
-    if condition_index is None and evaluate_missing:
+    if (condition_index is None or int(item.get("model_version") or 1) < BAND_CONDITION_MODEL_VERSION) and evaluate_missing:
         # Older rows can contain NULL because an earlier readiness check used the
         # smaller time-of-day subset. Re-evaluate instead of treating every NULL
         # as proof that no RF traffic was present.
@@ -1592,7 +1526,7 @@ def _latest_saved_snapshot(
     label = CONDITION_LABELS.get(condition_index, "Collecting data")
     summary = CONDITION_SUMMARIES.get(
         condition_index,
-        "The first assessment will appear after 24 hours of monitored RF data.",
+        "The assessment requires history, enough reference stations, and a valid direct position.",
     )
     item.update(
         {
@@ -1628,7 +1562,7 @@ def _interface_snapshot(interface: dict[str, Any], *, now_utc: datetime) -> dict
     )
     selected = current
     service_sample = current
-    if current["current_segment_count"] < BAND_CONDITION_CURRENT_MIN_SEGMENTS:
+    if current["current_segment_count"] < BAND_CONDITION_CURRENT_MIN_SEGMENTS and current.get("score_reason") != "awaiting_direct_position":
         saved = _latest_saved_snapshot(interface)
         saved_hour = _parse_iso_datetime((saved or {}).get("hour_start_utc"))
         previous_hour = current_hour - timedelta(hours=1)
@@ -1686,8 +1620,14 @@ def _interface_snapshot(interface: dict[str, Any], *, now_utc: datetime) -> dict
         "max_confirmed_distance_km",
         "far_station_count",
         "confirmed_far_station_count",
+        "rare_confirmed_far_station_count",
         "very_far_station_count",
         "confirmed_very_far_station_count",
+        "rare_confirmed_very_far_station_count",
+        "rare_confirmed_stations",
+        "distance_baseline_start_utc",
+        "distance_baseline_end_utc",
+        "score_reason",
         "new_area_count",
         "current_segment_count",
         "rx_total",

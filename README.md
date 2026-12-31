@@ -201,3 +201,8 @@ from an older updater installs the new updater; a second update installs the
 console. The installation root is owned by root and
 is not writable by the service account, so the root-run console cannot be
 replaced by that account; application data directories remain service-owned.
+
+### Band condition model
+
+See [BAND-CONDITION.md](BAND-CONDITION.md) for the observation requirements,
+threshold model, and behavior after upgrading an existing database.

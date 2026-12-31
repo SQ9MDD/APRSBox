@@ -60,10 +60,11 @@
 
                 <div class="band-condition-confidence-simple">
                     <div>
-                        <span>{{ t("Assessment confidence") }}</span>
+                        <span>{{ t("Data quality score") }}</span>
                         <strong>{{ item.confidence_percent }}%</strong>
                     </div>
                     <progress value="{{ item.confidence_percent }}" max="100">{{ item.confidence_percent }}%</progress>
+                    <span class="muted">{{ t("Data quality is not a probability that the assessment is correct.") }}</span>
                     <span class="muted">
                         {{ t("Learning history") }}:
                         {{ "%.1f"|format(item.history_days|default(0)) }} {{ t("days") }}
@@ -71,6 +72,7 @@
                 </div>
 
                 <section class="band-condition-chart-section">
+                    <p class="muted">{{ t("Historical assessments may use an earlier model and are not recalculated after an update.") }}</p>
                     <div class="band-condition-chart-heading">
                         <div>
                             <h3>{{ t("Propagation history") }}</h3>
@@ -146,8 +148,10 @@
                                 <strong>
                                     {% if item.model_ready %}
                                     {{ t("Available") }}
-                                    {% else %}
+                                    {% elif item.hours_to_first_assessment > 0 %}
                                     {{ item.hours_to_first_assessment }} {{ t("hours remaining") }}
+                                    {% else %}
+                                    {{ t("Waiting for sufficient observations") }}
                                     {% endif %}
                                 </strong>
                             </div>
@@ -256,6 +260,16 @@
                                     <dt>{{ t("Very far stations confirmed / total") }}</dt>
                                     <dd>{{ item.service_data.confirmed_very_far_station_count }} / {{ item.service_data.very_far_station_count }}</dd>
                                 </div>
+                                <div>
+                                    <dt>{{ t("Rare confirmed far / very far stations") }}</dt>
+                                    <dd>{{ item.service_data.rare_confirmed_far_station_count }} / {{ item.service_data.rare_confirmed_very_far_station_count }}</dd>
+                                </div>
+                                {% if item.service_data.rare_confirmed_stations %}
+                                <div>
+                                    <dt>{{ t("Rare confirmed stations") }}</dt>
+                                    <dd>{% for station in item.service_data.rare_confirmed_stations %}{{ station.station_key }} ({{ distance_km(station.distance_km) }}){% if not loop.last %}, {% endif %}{% endfor %}</dd>
+                                </div>
+                                {% endif %}
                                 <div>
                                     <dt>{{ t("New geographic areas") }}</dt>
                                     <dd>{{ item.service_data.new_area_count }}</dd>

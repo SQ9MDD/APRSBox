@@ -87,6 +87,13 @@ def insert_normal_band_history(
                 history_hour.isoformat(),
             ),
         )
+    # Establish a direct historical baseline before the current UTC day.
+    for hours_before_midnight in (1, 2):
+        insert_fixed_station_observations(
+            interface_id=interface_id, band=band,
+            hour_start=assessed_hour.replace(hour=0) - timedelta(hours=hours_before_midnight),
+            count=10, segment_mask=7,
+        )
 
 
 def insert_fixed_station_observations(
@@ -103,9 +110,10 @@ def insert_fixed_station_observations(
             INSERT INTO band_condition_station_hours(
                 hour_start_utc, interface_id, interface_name, band,
                 station_key, segment_mask, direct_segment_mask,
-                fixed_hint, mobile_hint, latitude, longitude, distance_km, updated_at
+                fixed_hint, mobile_hint, latitude, longitude, distance_km,
+                direct_latitude, direct_longitude, direct_distance_km, direct_position_segment_mask, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 100, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, 100, ?, ?, 100, ?, ?)
             """,
             (
                 hour_start.isoformat(),
@@ -117,6 +125,9 @@ def insert_fixed_station_observations(
                 segment_mask,
                 52.0 + (index / 1000.0),
                 21.0 + (index / 1000.0),
+                52.0 + (index / 1000.0),
+                21.0 + (index / 1000.0),
+                segment_mask,
                 hour_start.isoformat(),
             ),
         )
@@ -226,7 +237,7 @@ class BandConditionHelpersTests(unittest.TestCase):
                 confirmed_very_far_station_count=0,
                 new_area_count=0,
             ),
-            (3, "station_count_lift"),
+            (2, "within_learned_normal"),
         )
         self.assertEqual(
             _score_condition(
@@ -328,6 +339,9 @@ class BandConditionHelpersTests(unittest.TestCase):
                         assessed_hour.isoformat(),
                     ),
                 )
+            execute("""UPDATE band_condition_station_hours SET direct_latitude=latitude,
+                direct_longitude=longitude, direct_distance_km=distance_km, direct_position_segment_mask=direct_segment_mask
+                WHERE interface_id=? AND hour_start_utc=?""", (interface_id, assessed_hour.isoformat()))
             insert_radio_activity(
                 interface_id=interface_id,
                 band="2m",
@@ -416,7 +430,7 @@ class BandConditionHelpersTests(unittest.TestCase):
     def test_first_assessment_appears_after_24_hours_and_starts_conservatively(self) -> None:
         with temporary_database():
             interface_id = insert_interface(band="2m")
-            assessed_hour = datetime(2026, 5, 4, 10, 0, tzinfo=timezone.utc)
+            assessed_hour = datetime(2026, 5, 4, 1, 0, tzinfo=timezone.utc)
 
             for offset in range(24, 1, -1):
                 history_hour = assessed_hour - timedelta(hours=offset)
@@ -441,6 +455,11 @@ class BandConditionHelpersTests(unittest.TestCase):
                         history_hour.isoformat(),
                     ),
                 )
+
+            for hours_before_midnight in (1, 2):
+                insert_fixed_station_observations(interface_id=interface_id, band="2m",
+                    hour_start=assessed_hour.replace(hour=0) - timedelta(hours=hours_before_midnight),
+                    count=10, segment_mask=7)
 
             station_distances = [55, 65, 70, 75, 80, 90, 100, 280, 310, 340, 370, 410]
             station_locations = [
@@ -494,6 +513,9 @@ class BandConditionHelpersTests(unittest.TestCase):
                 ),
             )
 
+            execute("""UPDATE band_condition_station_hours SET direct_latitude=latitude,
+                direct_longitude=longitude, direct_distance_km=distance_km, direct_position_segment_mask=direct_segment_mask
+                WHERE interface_id=? AND hour_start_utc=?""", (interface_id, assessed_hour.isoformat()))
             too_early = _evaluate_hour(
                 interface_id=interface_id,
                 interface_name="RF-2m",
@@ -644,6 +666,7 @@ class BandConditionHelpersTests(unittest.TestCase):
                 """,
                 (saved_hour.isoformat(), interface_id, current_hour.isoformat()),
             )
+            execute("UPDATE band_condition_hourly SET model_version=2 WHERE interface_id=? AND hour_start_utc=?", (interface_id, saved_hour.isoformat()))
             insert_fixed_station_observations(
                 interface_id=interface_id,
                 band="2m",

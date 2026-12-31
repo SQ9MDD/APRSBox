@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.32.dev - 2026-12-31
+- `Band conditions`: stabilized distance thresholds using direct-reception history and daily smoothing. The 0,0 position is excluded, and W3–W5 require confirmed, rarely heard stations. Existing history is preserved; new direct positions are collected automatically after updating.
+
 ## 1.12.31.dev - 2026-12-31
 - `SSH console`: added a simple read-only text console for root. It shows service status, recent messages, stations, and received packets without changing data. The installer and updater install it as `/opt/aprsbox/aprsboxcli`.
 

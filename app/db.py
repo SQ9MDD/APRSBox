@@ -938,6 +938,10 @@ CREATE TABLE IF NOT EXISTS band_condition_station_hours (
     latitude REAL,
     longitude REAL,
     distance_km REAL,
+    direct_latitude REAL,
+    direct_longitude REAL,
+    direct_distance_km REAL,
+    direct_position_segment_mask INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (hour_start_utc, interface_id, band, station_key)
 );
@@ -966,6 +970,7 @@ CREATE TABLE IF NOT EXISTS band_condition_hourly (
     interface_name TEXT NOT NULL DEFAULT '',
     band TEXT NOT NULL CHECK (band IN ('2m', '70cm')),
     condition_index INTEGER CHECK (condition_index BETWEEN 0 AND 5),
+    model_version INTEGER NOT NULL DEFAULT 1,
     confidence_score REAL NOT NULL DEFAULT 0 CHECK (confidence_score BETWEEN 0 AND 1),
     fixed_station_count INTEGER NOT NULL DEFAULT 0,
     positioned_station_count INTEGER NOT NULL DEFAULT 0,
@@ -1133,6 +1138,17 @@ def init_db() -> None:
         _migrate_aprsis_rf_guard_steps(connection)
         _migrate_aprsis_rf_stats_table(connection)
         _cleanup_legacy_digi_flow_tables(connection)
+        # Legacy observations do not establish which packet supplied a position.
+        # Leave new provenance columns NULL; never infer or rewrite old history.
+        band_station_columns = {row["name"] for row in connection.execute("PRAGMA table_info(band_condition_station_hours)")}
+        for column in ("direct_latitude", "direct_longitude", "direct_distance_km"):
+            if column not in band_station_columns:
+                connection.execute(f"ALTER TABLE band_condition_station_hours ADD COLUMN {column} REAL")
+        if "direct_position_segment_mask" not in band_station_columns:
+            connection.execute("ALTER TABLE band_condition_station_hours ADD COLUMN direct_position_segment_mask INTEGER NOT NULL DEFAULT 0")
+        band_hourly_columns = {row["name"] for row in connection.execute("PRAGMA table_info(band_condition_hourly)")}
+        if "model_version" not in band_hourly_columns:
+            connection.execute("ALTER TABLE band_condition_hourly ADD COLUMN model_version INTEGER NOT NULL DEFAULT 1")
         station_columns = {row["name"] for row in connection.execute("PRAGMA table_info(station_settings)").fetchall()}
         user_columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
         modem_columns = {row["name"] for row in connection.execute("PRAGMA table_info(modems)").fetchall()}
