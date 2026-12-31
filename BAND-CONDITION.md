@@ -31,6 +31,17 @@ available with a limited-evidence warning and a reduced data-quality score;
 W3–W5 cannot be inferred. Requiring more than one position can miss real short
 openings or stations that transmit positions infrequently.
 
+## Charts
+
+The history chart opens at seven days. The distance chart displays the same
+hour as the assessment, with one point per fixed station with a usable
+position. It distinguishes positions received directly during the hour from
+other or historical positions. Horizontal lines show the smoothed P90 baseline
+and the far and very-far thresholds used by the assessment. The distance axis
+is logarithmic to keep near and distant stations visible; zero is drawn at
+0.1 km. The station list contains the actual distances and is accessible without
+hovering. Refreshing the page updates the assessment and both charts together.
+
 ## Existing installations
 
 The database upgrade adds nullable direct-position fields and a model version.

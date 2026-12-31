@@ -1093,6 +1093,31 @@ def _evaluate_hour(
     new_cells.discard('')
     confirmed_far_count = len(confirmed_far_rows)
     confirmed_very_far_count = len(confirmed_very_far_rows)
+    # Plot the same hour and thresholds as the displayed assessment. A
+    # historical or relayed position must never look like verified direct DX.
+    rare_keys = {str(row["station_key"]) for row in rare_far_rows}
+    station_distribution = []
+    for row in station_rows:
+        direct_position = (
+            row.get("direct_distance_km") is not None
+            and _valid_position(_parse_coordinate(row.get("direct_latitude")), _parse_coordinate(row.get("direct_longitude")))
+            and int(row.get("direct_position_segment_mask") or 0) > 0
+            and math.isfinite(float(row["direct_distance_km"]))
+            and float(row["direct_distance_km"]) >= 0
+        )
+        distance = row.get("direct_distance_km") if direct_position else row.get("distance_km")
+        if distance is None:
+            continue
+        distance = float(distance)
+        if not math.isfinite(distance) or distance < 0:
+            continue
+        station_distribution.append({
+            "station_key": str(row["station_key"]),
+            "distance_km": _rounded(distance),
+            "direct_position": direct_position,
+            "rare_confirmed": direct_position and str(row["station_key"]) in rare_keys,
+        })
+    station_distribution.sort(key=lambda item: (item["distance_km"], item["station_key"]))
     history = _history_summary(interface_id, normalized_band, hour)
     history_hours = int(history.get("history_hours") or 0)
     data_hours = int(history.get("data_hours") or 0)
@@ -1228,6 +1253,7 @@ def _evaluate_hour(
         "very_far_station_count": len(very_far_rows),
         "confirmed_very_far_station_count": confirmed_very_far_count,
         "rare_confirmed_very_far_station_count": len(rare_very_far_rows),
+        "station_distribution": station_distribution,
         "rare_confirmed_stations": [
             {"station_key": str(row["station_key"]), "distance_km": _rounded(row["direct_distance_km"])}
             for row in sorted(rare_far_rows, key=lambda row: float(row["direct_distance_km"]), reverse=True)[:20]
@@ -1643,6 +1669,7 @@ def _interface_snapshot(interface: dict[str, Any], *, now_utc: datetime) -> dict
         "very_far_station_count",
         "confirmed_very_far_station_count",
         "rare_confirmed_very_far_station_count",
+        "station_distribution",
         "rare_confirmed_stations",
         "distance_baseline_start_utc",
         "distance_baseline_end_utc",

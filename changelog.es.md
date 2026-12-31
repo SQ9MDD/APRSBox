@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.34.dev - 2026-12-31
+- `Condiciones de banda / gráficos`: el historial de propagación muestra siete días por defecto. Un nuevo gráfico muestra la distribución de distancias, la referencia P90 y los umbrales de distancia, con una lista de estaciones que distingue posiciones directas de las demás.
+
 ## 1.12.33.dev - 2026-12-31
 - `Condiciones de banda / actualización`: con recepción directa por RF se mantiene una evaluación básica incluso sin una nueva posición; la interfaz indica datos limitados y W3–W5 siguen requiriendo posiciones confirmadas.
 

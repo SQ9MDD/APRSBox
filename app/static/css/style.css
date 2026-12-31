@@ -5910,8 +5910,76 @@ select:focus-visible,
     background: linear-gradient(90deg, var(--accent), var(--success));
 }
 
+.band-condition-charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+@container (max-width: 56rem) {
+    .band-condition-charts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.band-condition-station-list {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.band-condition-station-list summary { cursor: pointer; }
+.band-condition-station-list-scroll { overflow-x: auto; max-height: 16rem; }
+.band-condition-station-list table { width: 100%; text-align: left; border-collapse: collapse; }
+.band-condition-station-list th,
+.band-condition-station-list td { padding: 0.3rem; border-bottom: 1px solid var(--border); }
+
+.band-condition-distribution-note {
+    margin: 0;
+    font-size: 0.8rem;
+}
+
+.band-condition-distribution-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.band-condition-distribution-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.band-condition-distribution-legend b {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.band-condition-legend-point {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #64b779;
+    flex: none;
+}
+
+.band-condition-legend-point.is-other { background: #94a3b8; }
+.band-condition-legend-line {
+    width: 1.1rem;
+    border-top: 2px dashed #5e9fe8;
+    flex: none;
+}
+.band-condition-legend-line.is-far { border-color: #dfab53; }
+.band-condition-legend-line.is-very-far { border-color: #e8796d; }
+
 .band-condition-chart-section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: var(--space-3);
     padding-top: var(--space-3);
     border-top: 1px solid var(--border);
@@ -5980,6 +6048,7 @@ select:focus-visible,
 
 .band-condition-chart-wrap {
     position: relative;
+    min-width: 0;
     min-height: 15rem;
 }
 

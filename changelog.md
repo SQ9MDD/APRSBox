@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.34.dev - 31.12.2026
+- `Warunki pasma / wykresy`: historia propagacji domyślnie pokazuje 7 dni; obok dodano rozkład odległości stacji z liniami bazy P90 oraz progów daleko i bardzo daleko. Dostępna jest lista stacji i rozróżnienie pozycji bezpośrednich od pozostałych.
+
 ## 1.12.33.dev - 31.12.2026
 - `Warunki pasma / aktualizacja`: przy bezpośrednim odbiorze RF podstawowa ocena pozostaje dostępna bez nowej pozycji; interfejs zaznacza ograniczone dane, a W3–W5 nadal wymagają potwierdzonych pozycji.
 

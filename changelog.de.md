@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.34.dev - 2026-12-31
+- `Bandbedingungen / Diagramme`: Die Ausbreitungshistorie zeigt standardmäßig sieben Tage. Ein neues Diagramm daneben zeigt Stationsentfernungen, P90-Basis sowie Schwellen für entfernt und sehr entfernt; eine Stationsliste unterscheidet direkte von anderen Positionen.
+
 ## 1.12.33.dev - 2026-12-31
 - `Bandbedingungen / Aktualisierung`: Bei direktem RF-Empfang bleibt eine grundlegende Bewertung auch ohne neue Position verfügbar; die Oberfläche kennzeichnet eingeschränkte Daten, während W3–W5 weiterhin bestätigte Positionen erfordern.
 

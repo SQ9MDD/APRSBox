@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.34.dev - 2026-12-31
+- `Band conditions / charts`: propagation history now defaults to seven days. A new adjacent station-distance chart shows the P90 baseline and far and very-far thresholds, with a station list and separate direct versus other positions.
+
 ## 1.12.33.dev - 2026-12-31
 - `Band conditions / upgrade`: basic assessment remains available with direct RF reception even without a new position; the interface marks limited evidence, while W3–W5 still require confirmed positions.
 

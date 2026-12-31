@@ -77,6 +77,32 @@ class BandConditionUpgradeTests(unittest.TestCase):
             self.assertLessEqual(result['confidence_score'], 0.5)
             self.assertEqual(result['baseline_distance_station_count'], 10)
 
+    def test_station_distribution_matches_assessment_and_position_provenance(self):
+        with temporary_database():
+            interface = insert_interface(band='2m')
+            hour = datetime(2026, 5, 4, 12, tzinfo=timezone.utc)
+            insert_normal_band_history(interface_id=interface, band='2m', assessed_hour=hour, hours=72)
+            insert_fixed_station_observations(interface_id=interface, band='2m', hour_start=hour, count=3, segment_mask=7)
+            execute("""UPDATE band_condition_station_hours SET direct_distance_km=NULL,
+                direct_latitude=NULL, direct_longitude=NULL, direct_position_segment_mask=0,
+                distance_km=130 WHERE interface_id=? AND hour_start_utc=? AND station_key='SP5B01'""",
+                (interface, hour.isoformat()))
+            execute("""UPDATE band_condition_station_hours SET latitude=0, longitude=0,
+                distance_km=6941, direct_latitude=0, direct_longitude=0,
+                direct_distance_km=6941 WHERE interface_id=? AND hour_start_utc=? AND station_key='SP5B02'""",
+                (interface, hour.isoformat()))
+            insert_radio_activity(interface_id=interface, band='2m', bucket_start=hour, rx_total=50)
+            evaluation = _evaluate_hour(interface_id=interface, interface_name='RF-2m', band='2m', hour_start=hour)
+            stations = evaluation['station_distribution']
+            self.assertEqual([row['station_key'] for row in stations], ['SP5B00', 'SP5B01'])
+            self.assertEqual([row['distance_km'] for row in stations], [100.0, 130.0])
+            self.assertTrue(stations[0]['direct_position'])
+            self.assertFalse(stations[1]['direct_position'])
+            snapshot = get_band_condition_snapshot(now_utc=hour+timedelta(minutes=30))['interfaces'][0]
+            self.assertEqual(snapshot['service_data']['station_distribution'], stations)
+            self.assertEqual(snapshot['service_data']['hour_start_utc'], hour.isoformat())
+            self.assertEqual(snapshot['service_data']['far_threshold_km'], evaluation['far_threshold_km'])
+
     def test_opening_requires_rare_repeated_direct_positions(self):
         with temporary_database():
             interface = insert_interface(band='2m')
