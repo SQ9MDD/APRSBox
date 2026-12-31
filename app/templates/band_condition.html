@@ -116,6 +116,8 @@
                             data-distribution-interface="{{ item.interface_id }}"
                             data-frames="{{ item.frame_cloud.frames|default([], true)|tojson|forceescape }}"
                             data-timeline-end="{{ item.frame_cloud.timeline_end_utc|default('', true) }}"
+                            data-retention-start="{{ item.frame_cloud.hour_start_utc|default('', true) }}"
+                            data-retention-end="{{ item.frame_cloud.range_end_utc|default('', true) }}"
                             data-baseline="{{ item.service_data.normal_p90_distance_km|tojson|forceescape }}"
                             data-far="{{ item.service_data.far_threshold_km|tojson|forceescape }}"
                             data-very-far="{{ item.service_data.very_far_threshold_km|tojson|forceescape }}"
@@ -417,7 +419,9 @@
         const applyFrameRange = (interfaceId, startMs, endMs) => {
             const state = frameCloudCharts.get(interfaceId);
             if (!state || !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) return;
-            const visible = state.points.filter((point) => point.x >= startMs && point.x < endMs);
+            const retainedStart = Math.max(startMs, state.retentionStart);
+            const retainedEnd = Math.min(endMs, state.retentionEnd);
+            const visible = state.points.filter((point) => point.x >= retainedStart && point.x < retainedEnd);
             state.chart.data.datasets[0].data = visible.filter((point) => point.frame.path === "direct");
             state.chart.data.datasets[1].data = visible.filter((point) => point.frame.path === "relayed");
             state.chart.data.datasets[2].data = visible.filter((point) => point.frame.path === "unknown");
@@ -428,8 +432,8 @@
             const maxThreshold = Object.values(state.thresholds).reduce(
                 (maximum, value) => value === null ? maximum : Math.max(maximum, value), 1,
             );
-            state.chart.options.scales.x.min = startMs;
-            state.chart.options.scales.x.max = endMs;
+            state.chart.options.scales.x.min = retainedStart < retainedEnd ? retainedStart : startMs;
+            state.chart.options.scales.x.max = retainedStart < retainedEnd ? retainedEnd : endMs;
             state.chart.options.scales.y.max = Math.max(maxDistance, maxThreshold) * 1.15;
             state.chart.update("none");
             if (state.emptyNode instanceof HTMLElement) state.emptyNode.hidden = visible.length > 0;
@@ -508,6 +512,8 @@
             chart.$thresholds = thresholds;
             frameCloudCharts.set(interfaceId, {
                 chart, points, thresholds,
+                retentionStart: Date.parse(String(canvas.dataset.retentionStart || "")),
+                retentionEnd: Date.parse(String(canvas.dataset.retentionEnd || "")),
                 emptyNode: document.querySelector(`[data-distribution-empty="${interfaceId}"]`),
                 countNode: document.querySelector(`[data-frame-count="${interfaceId}"]`),
             });
