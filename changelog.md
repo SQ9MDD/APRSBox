@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.37.dev - 31.12.2026
+- `Powiadomienia / propagacja`: dodano powiadomienia dla interfejsów z oceną pasma, z progiem W3–W5 (domyślnie W5). Ponowne powiadomienie jest możliwe po co najmniej 30 minutach ciągłej oceny W2.
+
 ## 1.12.36.dev - 31.12.2026
 - `Warunki pasma / wykresy`: wybór zakresu historii steruje również chmurą ramek. Usunięto opisy nad wykresem i uproszczono legendę; linie pokazują bieżące progi, a ramki są ograniczone retencją.
 

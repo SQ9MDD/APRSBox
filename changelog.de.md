@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.37.dev - 2026-12-31
+- `Benachrichtigungen / Ausbreitung`: Benachrichtigungen für Schnittstellen mit Bandbewertung und einer Schwelle von W3 bis W5 (Standard W5) hinzugefügt. Eine erneute Benachrichtigung ist nach mindestens 30 Minuten durchgehender W2-Bewertung möglich.
+
 ## 1.12.36.dev - 2026-12-31
 - `Bandbedingungen / Diagramme`: Die Auswahl des Verlaufszeitraums steuert auch die Frame-Wolke. Erläuterungen wurden entfernt und die Legende vereinfacht; Linien zeigen aktuelle Schwellen, Frames unterliegen der Aufbewahrung.
 

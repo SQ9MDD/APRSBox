@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.37.dev - 2026-12-31
+- `Notificaciones / propagación`: se añadieron avisos para interfaces con evaluación de banda, con un umbral de W3 a W5 (por defecto W5). Se puede enviar otro aviso tras al menos 30 minutos de evaluación continua W2.
+
 ## 1.12.36.dev - 2026-12-31
 - `Condiciones de banda / gráficos`: el selector del historial también controla la nube de tramas. Se eliminaron los textos y se simplificó la leyenda; las líneas muestran umbrales actuales y las tramas dependen de la retención.
 
