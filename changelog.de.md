@@ -1,7 +1,11 @@
 # Changelog
 
+## 1.12.33.dev - 2026-12-31
+- `Bandbedingungen / Aktualisierung`: Bei direktem RF-Empfang bleibt eine grundlegende Bewertung auch ohne neue Position verfügbar; die Oberfläche kennzeichnet eingeschränkte Daten, während W3–W5 weiterhin bestätigte Positionen erfordern.
+
 ## 1.12.32.dev - 2026-12-31
 - `Bandbedingungen`: Entfernungsschwellen werden anhand direkter Empfangshistorie und täglicher Glättung stabilisiert. Die Position 0,0 wird ausgeschlossen; W3–W5 erfordern bestätigte, selten gehörte Stationen. Die bisherige Historie bleibt erhalten; neue direkte Positionen werden nach der Aktualisierung automatisch erfasst.
+
 
 ## 1.12.31.dev - 2026-12-31
 - `SSH-Konsole`: eine einfache schreibgeschützte Textkonsole für root zeigt Dienststatus, letzte Nachrichten, Stationen und empfangene Frames, ohne Daten zu ändern. Installer und Updater installieren sie als `/opt/aprsbox/aprsboxcli`.

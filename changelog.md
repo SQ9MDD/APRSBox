@@ -1,7 +1,11 @@
 # Changelog
 
+## 1.12.33.dev - 31.12.2026
+- `Warunki pasma / aktualizacja`: przy bezpośrednim odbiorze RF podstawowa ocena pozostaje dostępna bez nowej pozycji; interfejs zaznacza ograniczone dane, a W3–W5 nadal wymagają potwierdzonych pozycji.
+
 ## 1.12.32.dev - 31.12.2026
 - `Warunki pasma`: ustabilizowano progi odległości przez uczenie z historii odbiorów bezpośrednich i wygładzenie dobowe. Pozycja 0,0 nie jest uwzględniana, a W3–W5 wymagają potwierdzonych, rzadko słyszanych stacji. Dotychczasowa historia pozostaje zachowana; po aktualizacji nowe pozycje bezpośrednie są zbierane automatycznie.
+
 
 ## 1.12.31.dev - 31.12.2026
 - `Konsola SSH`: dodano prostą konsolę tekstową tylko do odczytu dla roota. Pokazuje status usług, ostatnie wiadomości, stacje i odebrane ramki bez zmieniania danych. Instalator i aktualizator instalują ją jako `/opt/aprsbox/aprsboxcli`.

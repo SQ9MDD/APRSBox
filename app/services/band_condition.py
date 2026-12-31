@@ -802,7 +802,7 @@ def _model_progress(interface_id: int, band: str, hour_start: datetime, *, model
     if not model_ready:
         stage_label = "Collecting data"
         stage_summary = (
-            "The assessment requires history, enough reference stations, and a valid direct position."
+            "The assessment requires history, enough reference stations, and direct RF reception."
         )
     elif history_span_hours < BAND_CONDITION_MATURITY_EARLY_DAYS * 24:
         stage_label = "Initial assessment"
@@ -1129,6 +1129,11 @@ def _evaluate_hour(
         current_segment_count=current_segment_count,
         fixed_station_count=fixed_station_count,
     )
+    # Direct RF reception without a fresh position can support W0–W2 only.
+    # Do not present a fully mature model score as evidence of current reach.
+    position_evidence_limited = not direct_distances
+    if position_evidence_limited:
+        confidence = min(confidence, 0.5)
     # The time-of-day subset becomes useful after enough matching hours, but
     # readiness must use the full candidate pool. Otherwise readiness can
     # disappear when the same-hour subset starts being selected.
@@ -1141,8 +1146,8 @@ def _evaluate_hour(
     )
     condition_index = None
     score_reason = "model_not_ready"
-    if model_ready and not direct_distances and rx_total > 0:
-        score_reason = "awaiting_direct_position"
+    if model_ready and direct_station_count == 0 and rx_total > 0:
+        score_reason = "awaiting_direct_reception"
     elif model_ready:
         condition_index, score_reason = _score_condition(
             fixed_station_count=fixed_station_count,
@@ -1167,14 +1172,19 @@ def _evaluate_hour(
         if limited_condition_index != condition_index:
             score_reason = f"{score_reason}_confidence_limited"
         condition_index = limited_condition_index
+        if condition_index is not None and position_evidence_limited:
+            score_reason = f"{score_reason}_position_limited"
     label = CONDITION_LABELS.get(condition_index, "Collecting data")
     summary = CONDITION_SUMMARIES.get(
         condition_index,
-        "The assessment requires history, enough reference stations, and a valid direct position.",
+        "The assessment requires history, enough reference stations, and direct RF reception.",
     )
-    if condition_index is None and model_ready and rx_total > 0 and not direct_distances:
-        label = "Awaiting direct position"
-        summary = "Waiting for a valid position received directly from a station."
+    if condition_index is None and score_reason == "awaiting_direct_reception":
+        label = "Awaiting direct RF reception"
+        summary = "No directly received stations in this hour; an assessment is unavailable."
+    elif condition_index is not None and position_evidence_limited:
+        label = "Limited assessment"
+        summary = "No direct position in this hour; opening detection is limited."
     if condition_index is None and model_ready and rx_total <= 0:
         label = "No current RF data"
         summary = "The model is ready, but there is not enough current RF activity for an assessment."
@@ -1189,6 +1199,7 @@ def _evaluate_hour(
         "diagnosis_summary": summary,
         "diagnosis_tone": CONDITION_TONES.get(condition_index, "learning"),
         "score_reason": score_reason,
+        "position_evidence_limited": position_evidence_limited,
         "confidence_score": round(confidence, 4),
         "confidence_percent": int(round(confidence * 100.0)),
         "history_hours": history_hours,
@@ -1395,7 +1406,7 @@ def _repair_recent_unscored_hours(*, now_utc: datetime, limit: int = 72) -> int:
                   WHERE s.hour_start_utc = band_condition_hourly.hour_start_utc
                     AND s.interface_id = band_condition_hourly.interface_id
                     AND s.band = band_condition_hourly.band
-                    AND s.direct_position_segment_mask > 0)
+                    AND s.direct_segment_mask > 0)
             ORDER BY hour_start_utc ASC
             LIMIT ?
             """,
@@ -1526,7 +1537,7 @@ def _latest_saved_snapshot(
     label = CONDITION_LABELS.get(condition_index, "Collecting data")
     summary = CONDITION_SUMMARIES.get(
         condition_index,
-        "The assessment requires history, enough reference stations, and a valid direct position.",
+        "The assessment requires history, enough reference stations, and direct RF reception.",
     )
     item.update(
         {
@@ -1562,7 +1573,7 @@ def _interface_snapshot(interface: dict[str, Any], *, now_utc: datetime) -> dict
     )
     selected = current
     service_sample = current
-    if current["current_segment_count"] < BAND_CONDITION_CURRENT_MIN_SEGMENTS and current.get("score_reason") != "awaiting_direct_position":
+    if current["current_segment_count"] < BAND_CONDITION_CURRENT_MIN_SEGMENTS and current.get("score_reason") != "awaiting_direct_reception":
         saved = _latest_saved_snapshot(interface)
         saved_hour = _parse_iso_datetime((saved or {}).get("hour_start_utc"))
         previous_hour = current_hour - timedelta(hours=1)
@@ -1588,6 +1599,14 @@ def _interface_snapshot(interface: dict[str, Any], *, now_utc: datetime) -> dict
             if previous.get("condition_index") is not None:
                 selected = previous
                 service_sample = previous
+    # Saved hourly rows do not store the evidence warning; restore it from
+    # the corresponding read-only evaluation when a saved result is displayed.
+    if selected is not service_sample and service_sample.get("position_evidence_limited"):
+        selected["position_evidence_limited"] = True
+        if selected.get("condition_index") is not None:
+            selected["label"] = "Limited assessment"
+            selected["diagnosis_summary"] = "No direct position in this hour; opening detection is limited."
+            selected["confidence_score"] = min(float(selected.get("confidence_score") or 0.0), 0.5)
     progress = _model_progress(
         interface_id,
         band,

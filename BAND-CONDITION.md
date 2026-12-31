@@ -24,10 +24,12 @@ of stations heard through digipeaters alone cannot produce an opening.
 
 The data-quality percentage describes the amount of available information; it
 is not an estimated probability that the result is correct. With insufficient
-history, fewer than eight reference stations, or no directly received valid
-position in an active hour, no opening assessment is inferred. Requiring more
-than one position can miss real short openings or stations that transmit
-positions infrequently.
+history, fewer than eight reference stations, or no directly received stations
+in an active hour, no assessment is inferred. If directly heard stations are
+present but no valid position was received directly in that hour, W0–W2 remain
+available with a limited-evidence warning and a reduced data-quality score;
+W3–W5 cannot be inferred. Requiring more than one position can miss real short
+openings or stations that transmit positions infrequently.
 
 ## Existing installations
 
@@ -37,8 +39,8 @@ observations with a direct-reception mask and a valid position help seed the
 baseline, but their position's packet provenance is unknown and they cannot
 confirm a new opening. New direct-position evidence is collected automatically
 as frames arrive. Previous-model results remain in the history chart; the
-current display is evaluated with the new model. A temporary lack of assessment
-after the upgrade is therefore possible and intentional.
+current display is evaluated with the new model. Opening detection remains
+limited until new directly received positions become available.
 
 The normal updater creates a database backup before migration. Rollback of the
 application should use the project's normal rollback procedure and that backup

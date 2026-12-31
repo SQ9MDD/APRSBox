@@ -1,7 +1,11 @@
 # Changelog
 
+## 1.12.33.dev - 2026-12-31
+- `Condiciones de banda / actualización`: con recepción directa por RF se mantiene una evaluación básica incluso sin una nueva posición; la interfaz indica datos limitados y W3–W5 siguen requiriendo posiciones confirmadas.
+
 ## 1.12.32.dev - 2026-12-31
 - `Condiciones de banda`: se estabilizaron los umbrales de distancia mediante el historial de recepción directa y un suavizado diario. Se excluye la posición 0,0 y W3–W5 requieren estaciones confirmadas que se escuchan rara vez. Se conserva el historial y las nuevas posiciones directas se registran automáticamente tras actualizar.
+
 
 ## 1.12.31.dev - 2026-12-31
 - `Consola SSH`: se añadió una consola de texto de solo lectura para root. Muestra el estado de los servicios, mensajes recientes, estaciones y tramas recibidas sin modificar datos. El instalador y el actualizador la instalan como `/opt/aprsbox/aprsboxcli`.

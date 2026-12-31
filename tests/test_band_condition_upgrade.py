@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from app.db import SCHEMA, execute, fetch_one, init_db
 from app.services.band_condition import (
-    _distance_km, _direct_distance_baseline, _evaluate_hour, _score_condition,
+    _distance_km, _direct_distance_baseline, _evaluate_hour, _save_hourly_evaluation, _score_condition,
     aggregate_band_condition_parsed_bucket, get_band_condition_snapshot,
 )
 from test_band_condition import (
@@ -70,8 +70,11 @@ class BandConditionUpgradeTests(unittest.TestCase):
             self.assertEqual(result['far_threshold_km'], evaluate(hour + timedelta(hours=5))['far_threshold_km'])
             execute("UPDATE band_condition_station_hours SET direct_distance_km=NULL,direct_latitude=NULL,direct_longitude=NULL,direct_position_segment_mask=0 WHERE interface_id=? AND hour_start_utc=?", (interface, hour.isoformat()))
             result = evaluate(hour)
-            self.assertIsNone(result['condition_index'])
-            self.assertEqual(result['score_reason'], 'awaiting_direct_position')
+            self.assertEqual(result['condition_index'], 2)
+            self.assertEqual(result['score_reason'], 'within_learned_normal_position_limited')
+            self.assertTrue(result['position_evidence_limited'])
+            self.assertEqual(result['label'], 'Limited assessment')
+            self.assertLessEqual(result['confidence_score'], 0.5)
             self.assertEqual(result['baseline_distance_station_count'], 10)
 
     def test_opening_requires_rare_repeated_direct_positions(self):
@@ -132,8 +135,39 @@ class BandConditionUpgradeTests(unittest.TestCase):
             execute("""INSERT INTO band_condition_hourly(hour_start_utc,interface_id,band,condition_index,confidence_score,fixed_station_count,created_at)
                 VALUES (?,?,'2m',4,0.9,10,?)""", (previous.isoformat(),interface,previous.isoformat()))
             result = get_band_condition_snapshot(now_utc=previous+timedelta(hours=1,minutes=4))['interfaces'][0]
+            self.assertEqual(result['condition_index'], 2)
+            self.assertEqual(result['score_reason'], 'within_learned_normal_position_limited')
+            self.assertEqual(result['label'], 'Limited assessment')
+
+    def test_saved_limited_assessment_retains_warning_on_next_hour(self):
+        with temporary_database():
+            interface = insert_interface(band='2m')
+            hour = datetime(2026, 5, 4, 14, tzinfo=timezone.utc)
+            insert_normal_band_history(interface_id=interface, band='2m', assessed_hour=hour, hours=72)
+            insert_fixed_station_observations(interface_id=interface, band='2m', hour_start=hour, count=10, segment_mask=0xfff)
+            execute("""UPDATE band_condition_station_hours SET direct_latitude=NULL, direct_longitude=NULL,
+                direct_distance_km=NULL, direct_position_segment_mask=0 WHERE interface_id=? AND hour_start_utc=?""", (interface, hour.isoformat()))
+            insert_radio_activity(interface_id=interface, band='2m', bucket_start=hour, rx_total=50)
+            result = _evaluate_hour(interface_id=interface, interface_name='RF-2m', band='2m', hour_start=hour)
+            self.assertTrue(_save_hourly_evaluation(result))
+            snapshot = get_band_condition_snapshot(now_utc=hour+timedelta(hours=1,minutes=4))['interfaces'][0]
+            self.assertEqual(snapshot['condition_index'], 2)
+            self.assertEqual(snapshot['label'], 'Limited assessment')
+            self.assertTrue(snapshot['position_evidence_limited'])
+            self.assertLessEqual(snapshot['confidence_percent'], 50)
+
+    def test_indirect_reception_alone_does_not_produce_an_assessment(self):
+        with temporary_database():
+            interface = insert_interface(band='2m')
+            hour = datetime(2026, 5, 4, 12, tzinfo=timezone.utc)
+            insert_normal_band_history(interface_id=interface, band='2m', assessed_hour=hour, hours=72)
+            insert_fixed_station_observations(interface_id=interface, band='2m', hour_start=hour, count=10, segment_mask=7)
+            execute("""UPDATE band_condition_station_hours SET direct_segment_mask=0,
+                direct_position_segment_mask=0, direct_distance_km=NULL WHERE interface_id=? AND hour_start_utc=?""", (interface, hour.isoformat()))
+            insert_radio_activity(interface_id=interface, band='2m', bucket_start=hour, rx_total=50)
+            result = _evaluate_hour(interface_id=interface, interface_name='RF-2m', band='2m', hour_start=hour)
             self.assertIsNone(result['condition_index'])
-            self.assertEqual(result['score_reason'], 'awaiting_direct_position')
+            self.assertEqual(result['score_reason'], 'awaiting_direct_reception')
 
     def test_count_lift_alone_never_signals_opening(self):
         score, reason = _score_condition(fixed_station_count=100, normal_station_count=10,
